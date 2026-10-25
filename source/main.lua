@@ -4,6 +4,9 @@ local gfx <const> = pd.graphics
 catalog = false
 delta = 0
 
+last_played_mode = nil
+local should_invert = false
+
 local music = {}
 local current_music = 2
 local music_loaded = false
@@ -11,6 +14,7 @@ local sfx_loaded = false
 local fonts_loaded = false
 local floor <const> = math.floor
 local ceil <const> = math.ceil
+local min <const> = math.min
 
 import 'CoreLibs/math'
 import 'CoreLibs/timer'
@@ -34,6 +38,7 @@ if pd.metadata.bundleID == 'wtf.rae.solitaire' then
 	-- these global variables are for posting to the scoreboard afterwards.
 	queued_score = 0
 	queued_moves = 0
+	queued_time = 0
 end
 
 pd.display.setRefreshRate(30)
@@ -69,20 +74,74 @@ function savecheck()
 	if save.loop == nil then save.loop = true end -- loop around at the far left and right edges of screen
 	save.crank_direction = save.crank_direction or 0 -- 0 = clockwise, 1 = counter-clockwise, 2 = both-wise
 	save.shoulddo24hour = save.shoulddo24hour or 0 -- 0 = system, 1 = 12-hour, 2 = 24-hour
-
-	-- klondike rules
-	save.deck_draw = save.deck_draw or 1 -- 1- or 3-draw
-	save.scoring = save.scoring or 'standard'
 	if save.undo == nil then save.undo = true end -- undo
 	save.undo_limit = save.undo_limit or 0 -- undo limit
-	if save.flip == nil then save.flip = true end
-	if save.possible == nil then save.possible = false end -- guarantee possible games
-	save.auto = save.auto or 1 -- auto-complete upon all cards being revealed
-	if save.prompt_on_no_moves == nil then save.prompt_on_no_moves = true end -- prompt the player to try a new game if the game runs out of perceived moves
-	save.crank = save.crank or 1 -- crank-to-complete
 	if save.quickpick == nil then save.quickpick = true end -- quick-pick
-	if save.stack_anywhere == nil then save.stack_anywhere = false end -- allow any card onto blank spaces in the tableau
-	save.deck_passes = save.deck_passes or 0 -- Number of passes through the deck the player can get. 0 = infinite
+	if save.global == nil then save.global = true end -- global scoreboard participation
+
+	-- klondike rules
+	save.klondike_deck_draw = save.klondike_deck_draw or 1 -- 1- or 3-draw
+	save.klondike_scoring = save.klondike_scoring or 'standard'
+	if save.klondike_flip == nil then save.klondike_flip = true end
+	if save.klondike_possible == nil then save.klondike_possible = false end -- guarantee possible games
+	save.klondike_auto = save.klondike_auto or 1 -- auto-complete upon all cards being revealed
+	if save.klondike_prompt_on_no_moves == nil then save.klondike_prompt_on_no_moves = true end -- prompt the player to try a new game if the player runs out of perceived moves
+	if save.klondike_stack_anywhere == nil then save.klondike_stack_anywhere = false end -- allow any card onto blank spaces in the tableau
+	save.klondike_deck_passes = save.klondike_deck_passes or 0 -- Number of passes through the deck the player can get. 0 = infinite
+	save.klondike_crank = save.klondike_crank or 1 -- crank-to-complete
+
+	-- adjustment for pre-v1.1.0 save files! sorry this is so gross
+	if save.deck_draw ~= nil then
+		save.klondike_deck_draw = save.deck_draw
+		save.deck_draw = nil
+	end
+	if save.scoring ~= nil then
+		save.klondike_scoring = save.scoring
+		save.scoring = nil
+	end
+	if save.flip ~= nil then
+		save.klondike_flip = save.flip
+		save.flip = nil
+	end
+	if save.possible ~= nil then
+		save.klondike_possible = save.possible
+		save.possible = nil
+	end
+	if save.auto ~= nil then
+		save.klondike_auto = save.auto
+		save.auto = nil
+	end
+	if save.prompt_on_no_moves ~= nil then
+		save.klondike_prompt_on_no_moves = save.prompt_on_no_moves
+		save.prompt_on_no_moves = nil
+	end
+	if save.stack_anywhere ~= nil then
+		save.klondike_stack_anywhere = save.stack_anywhere
+		save.stack_anywhere = nil
+	end
+	if save.deck_passes ~= nil then
+		save.klondike_deck_passes = save.deck_passes
+		save.deck_passes = nil
+	end
+	if save.crank ~= nil then
+		save.klondike_crank = save.crank
+		save.crank = nil
+	end
+
+	save.spiderette_scoring = save.spiderette_scoring or 'standard'
+	if save.spiderette_will_o_the_wisp == nil then save.spiderette_will_o_the_wisp = false end -- initial deal
+	save.spiderette_suits = save.spiderette_suits or 4 -- suits
+	if save.spiderette_prompt_on_no_moves == nil then save.spiderette_prompt_on_no_moves = true end -- prompt to try new game if the player runs out of moves
+	save.spiderette_crank = save.spiderette_crank or 1 -- crank-to-complete
+	if save.spiderette_flip == nil then save.spiderette_flip = true end
+
+	save.yukon_scoring = save.yukon_scoring or 'standard'
+	if save.yukon_flip == nil then save.yukon_flip = true end
+	if save.yukon_prompt_on_no_moves == nil then save.yukon_prompt_on_no_moves = true end
+	if save.yukon_stack_anywhere == nil then save.yukon_stack_anywhere = false end
+	save.yukon_crank = save.yukon_crank or 1
+	save.yukon_stacking = save.yukon_stacking or 'yukon'
+	save.yukon_alaska = save.yukon_alaska or 1
 
 	-- customization
 	save.card_front = save.card_front or 'antennae'
@@ -93,6 +152,7 @@ function savecheck()
 	save.anim_speed = save.anim_speed or 100 -- in percent
 	save.backdrop = save.backdrop or 0.5 -- backdrop 'lightness'
 	save.card_guide = save.card_guide or 1 -- card guide 'lightness'
+	save.invert = save.invert or 0
 
 	-- statistics
 	save.playtime = save.playtime or 0
@@ -108,10 +168,32 @@ function savecheck()
 	save.least_deck_passes_klondike = save.least_deck_passes_klondike or 0
 	save.total_deck_passes_klondike = save.total_deck_passes_klondike or 0
 
-	-- TODO: hook up statistics for pickup
+	save.score_spiderette = save.score_spiderette or 0
+	save.gametime_spiderette = save.gametime_spiderette or 0
+	save.games_played_spiderette = save.games_played_spiderette or 0
+	save.games_won_spiderette = save.games_won_spiderette or 0
+	save.best_time_spiderette = save.best_time_spiderette or 0
+	save.lowest_moves_spiderette = save.lowest_moves_spiderette or 0
+	save.total_moves_spiderette = save.total_moves_spiderette or 0
+	save.total_undos_spiderette = save.total_undos_spiderette or 0
+	save.deals_spiderette = save.deals_spiderette or 0
+
+	save.score_yukon = save.score_yukon or 0
+	save.gametime_yukon = save.gametime_yukon or 0
+	save.games_played_yukon = save.games_played_yukon or 0
+	save.games_won_yukon = save.games_won_yukon or 0
+	save.best_time_yukon = save.best_time_yukon or 0
+	save.lowest_moves_yukon = save.lowest_moves_yukon or 0
+	save.total_moves_yukon = save.total_moves_yukon or 0
+	save.total_undos_yukon = save.total_undos_yukon or 0
+
 	save.score_pickup = save.score_pickup or 0
 	save.gametime_pickup = save.gametime_pickup or 0
 	save.games_played_pickup = save.games_played_pickup or 0
+	save.games_won_pickup = save.games_won_pickup or 0
+	save.total_moves_pickup = save.total_moves_pickup or 0
+	save.total_misses_pickup = save.total_misses_pickup or 0
+	save.total_undos_pickup = save.total_undos_pickup or 0
 	save.best_time_pickup = save.best_time_pickup or 0
 	save.countups_pickup = save.countups_pickup or 0
 	save.countdowns_pickup = save.countdowns_pickup or 0
@@ -215,11 +297,13 @@ function load_common_fonts()
 	end
 end
 
-card_images = {}
 transition_image = newimagetable('images/transition')
 
+card_images = {}
+num_of_rotations = 15
+
 -- should be run any time the card style is changed
-function load_card_images(custom_front, custom_back)
+function load_card_images(custom_front, custom_back, reload_front, reload_back)
 	if custom_front then
 		if not pd.file.exists('custom_cards/' .. save.card_front .. '/') then
 			custom_front = false
@@ -237,58 +321,92 @@ function load_card_images(custom_front, custom_back)
 
 	local w
 	local h
-	local card_back
-	local total_fronts = 0
 
-	for i = 1, 13 do
-		-- import card images
-		if custom_front then
-			card_images['card_clubs' .. i] = newimage('custom_cards/' .. save.card_front .. '/clubs' .. i)
-			card_images['card_diamonds' .. i] = newimage('custom_cards/' .. save.card_front .. '/diamonds' .. i)
-			card_images['card_hearts' .. i] = newimage('custom_cards/' .. save.card_front .. '/hearts' .. i)
-			card_images['card_spades' .. i] = newimage('custom_cards/' .. save.card_front .. '/spades' .. i)
+	if reload_front then
+		local total_fronts = 0
+
+		for i = 1, 13 do
+			-- import card images
+			if custom_front then
+				card_images['card_clubs' .. i] = newimage('custom_cards/' .. save.card_front .. '/clubs' .. i)
+				card_images['card_diamonds' .. i] = newimage('custom_cards/' .. save.card_front .. '/diamonds' .. i)
+				card_images['card_hearts' .. i] = newimage('custom_cards/' .. save.card_front .. '/hearts' .. i)
+				card_images['card_spades' .. i] = newimage('custom_cards/' .. save.card_front .. '/spades' .. i)
+			else
+				card_images['card_clubs' .. i] = newimage('images/cards/' .. save.card_front .. '/clubs' .. i)
+				card_images['card_diamonds' .. i] = newimage('images/cards/' .. save.card_front .. '/diamonds' .. i)
+				card_images['card_hearts' .. i] = newimage('images/cards/' .. save.card_front .. '/hearts' .. i)
+				card_images['card_spades' .. i] = newimage('images/cards/' .. save.card_front .. '/spades' .. i)
+			end
+			total_fronts += 4
+
+			w, h = card_images['card_clubs' .. i]:getSize()
+			assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your clubs' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+			assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your clubs' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+
+			w, h = card_images['card_diamonds' .. i]:getSize()
+			assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your diamonds' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+			assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your diamonds' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+
+			w, h = card_images['card_hearts' .. i]:getSize()
+			assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your hearts' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+			assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your hearts' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+
+			w, h = card_images['card_spades' .. i]:getSize()
+			assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your spades' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+			assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your spades' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+
+			for n = 1, num_of_rotations do
+				card_images['card_clubs' .. i .. 'rotate' .. n] = card_images['card_clubs' .. i]:rotatedImage(n * (360 / num_of_rotations))
+				card_images['card_diamonds' .. i .. 'rotate' .. n] = card_images['card_diamonds' .. i]:rotatedImage(n * (360 / num_of_rotations))
+				card_images['card_hearts' .. i .. 'rotate' .. n] = card_images['card_hearts' .. i]:rotatedImage(n * (360 / num_of_rotations))
+				card_images['card_spades' .. i .. 'rotate' .. n] = card_images['card_spades' .. i]:rotatedImage(n * (360 / num_of_rotations))
+			end
+
+			for n = 1, 4 do
+				card_images['card_clubs' .. i .. 'flip' .. (n + 5)] = card_images['card_clubs' .. i]:scaledImage(n / 5, 1)
+				card_images['card_diamonds' .. i .. 'flip' .. (n + 5)] = card_images['card_diamonds' .. i]:scaledImage(n / 5, 1)
+				card_images['card_hearts' .. i .. 'flip' .. (n + 5)] = card_images['card_hearts' .. i]:scaledImage(n / 5, 1)
+				card_images['card_spades' .. i .. 'flip' .. (n + 5)] = card_images['card_spades' .. i]:scaledImage(n / 5, 1)
+
+				if n == 2 then
+					for j = min(1, num_of_rotations), num_of_rotations - 1 do
+						card_images['card_clubs' .. i .. 'flip' .. (n + 5) .. 'rotate' .. j] = card_images['card_clubs' .. i .. 'flip' .. (n + 5)]:rotatedImage(j * (360 / num_of_rotations))
+						card_images['card_diamonds' .. i .. 'flip' .. (n + 5) .. 'rotate' .. j] = card_images['card_diamonds' .. i .. 'flip' .. (n + 5)]:rotatedImage(j * (360 / num_of_rotations))
+						card_images['card_hearts' .. i .. 'flip' .. (n + 5) .. 'rotate' .. j] = card_images['card_hearts' .. i .. 'flip' .. (n + 5)]:rotatedImage(j * (360 / num_of_rotations))
+						card_images['card_spades' .. i .. 'flip' .. (n + 5) .. 'rotate' .. j] = card_images['card_spades' .. i .. 'flip' .. (n + 5)]:rotatedImage(j * (360 / num_of_rotations))
+					end
+				end
+			end
+		end
+
+		assert(total_fronts == 0 or total_fronts == 52, 'Sorry, it looks like you might not have all the front cards in your import! Make sure they\'re all there (there should be 52 of \'em), and that they\'re all named properly. Set being imported: ' .. save.card_front)
+	end
+
+	if reload_back then
+		if custom_back then
+			card_images.card_back = newimage('custom_cards/' .. save.card_back .. '/back')
 		else
-			card_images['card_clubs' .. i] = newimage('images/cards/' .. save.card_front .. '/clubs' .. i)
-			card_images['card_diamonds' .. i] = newimage('images/cards/' .. save.card_front .. '/diamonds' .. i)
-			card_images['card_hearts' .. i] = newimage('images/cards/' .. save.card_front .. '/hearts' .. i)
-			card_images['card_spades' .. i] = newimage('images/cards/' .. save.card_front .. '/spades' .. i)
+			card_images.card_back = newimage('images/cards/' .. save.card_back .. '/back')
 		end
-		total_fronts += 4
+		w, h = card_images.card_back:getSize()
+		assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your back.pdi to get past this crash. Set being imported: ' .. save.card_back)
+		assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your back.pdi to get past this crash. Set being imported: ' .. save.card_back)
 
-		w, h = card_images['card_clubs' .. i]:getSize()
-		assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your clubs' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
-		assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your clubs' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+		for i = 1, num_of_rotations do
+			card_images['card_back_rotate' .. i] = card_images.card_back:rotatedImage(i * (360 / num_of_rotations))
+		end
 
-		w, h = card_images['card_diamonds' .. i]:getSize()
-		assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your diamonds' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
-		assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your diamonds' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
+		for i = 1, 4 do
+			card_images['card_backflip' .. i] = card_images.card_back:scaledImage(1.2 - ((i + 1) * 0.2), 1)
 
-		w, h = card_images['card_hearts' .. i]:getSize()
-		assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your hearts' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
-		assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your hearts' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
-
-		w, h = card_images['card_spades' .. i]:getSize()
-		assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your spades' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
-		assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your spades' .. i .. '.pdi to get past this crash. Set being imported: ' .. save.card_front)
-
-		for n = 1, 4 do
-			card_images['card_clubs' .. i .. 'flip' .. (n + 5)] = card_images['card_clubs' .. i]:scaledImage(n / 5, 1)
-			card_images['card_diamonds' .. i .. 'flip' .. (n + 5)] = card_images['card_diamonds' .. i]:scaledImage(n / 5, 1)
-			card_images['card_hearts' .. i .. 'flip' .. (n + 5)] = card_images['card_hearts' .. i]:scaledImage(n / 5, 1)
-			card_images['card_spades' .. i .. 'flip' .. (n + 5)] = card_images['card_spades' .. i]:scaledImage(n / 5, 1)
+			if i == 3 then
+				for n = 1, num_of_rotations do
+					card_images['card_backflip' .. i .. 'rotate' .. n] = card_images['card_backflip' .. i]:rotatedImage(n * (360 / num_of_rotations))
+				end
+			end
 		end
 	end
-
-	assert(total_fronts == 0 or total_fronts == 52, 'Sorry, it looks like you might not have all the front cards in your import! Make sure they\'re all there (there should be 52 of \'em), and that they\'re all named properly. Set being imported: ' .. save.card_front)
-
-	if custom_back then
-		card_back = newimage('custom_cards/' .. save.card_back .. '/back')
-	else
-		card_back = newimage('images/cards/' .. save.card_back .. '/back')
-	end
-	w, h = card_back:getSize()
-	assert(w == 40, 'Sorry, cards have to be exactly 40 pixels wide! Please adjust your back.pdi to get past this crash. Set being imported: ' .. save.card_back)
-	assert(h == 60, 'Sorry, cards have to be exactly 60 pixels tall! Please adjust your back.pdi to get past this crash. Set being imported: ' .. save.card_back)
 end
 
 if not pd.file.isdir('custom_cards/') then
@@ -305,7 +423,7 @@ savecheck()
 load_music(2)
 load_common_sfx()
 load_common_fonts()
-load_card_images(save.custom_card_front and true or save.custom_card_back and true or false)
+load_card_images(save.custom_card_front, save.custom_card_back, true, true)
 
 -- This function returns the inputted number, with the ordinal suffix tacked on at the end (as a string)
 function ordinal(num, balls)
@@ -366,8 +484,8 @@ end
 
 function pd.gameWillTerminate()
 	-- save game capture if mid-play as game is closed
-	if klondike:playing() then -- the klondike game scene is in use, and it's safe to save.
-		if vars.reversing_deck then -- if deck reverse animation is playing,
+	if vars.mode ~= nil and scenemanager.newscene:playing() then -- the game scene is in use, and it's safe to save.
+		if vars.mode == 'klondike' and vars.reversing_deck then -- if deck reverse animation is playing,
 			local deck = vars.deck
 			local deck_reverse = vars.deck_reverse
 			if vars.reversing_deck_undo then
@@ -392,7 +510,7 @@ function pd.gameWillTerminate()
 			vars.reversing_deck = false
 			vars.reversing_deck_undo = false
 		end
-		klondike:save_game()
+		scenemanager.newscene:save_game()
 	end
 
 	local img = gfx.getDisplayImage()
@@ -409,8 +527,8 @@ end
 
 function pd.deviceWillSleep()
 	-- save game capture if mid-play as game is closed
-	if klondike:playing() then -- the klondike game scene is in use, and it's safe to save.
-		if vars.reversing_deck then -- if deck reverse animation is playing,
+	if vars.mode ~= nil and scenemanager.newscene:playing() then -- the game scene is in use, and it's safe to save.
+		if vars.mode == 'klondike' and vars.reversing_deck then -- if deck reverse animation is playing,
 			local deck = vars.deck
 			local deck_reverse = vars.deck_reverse
 			if vars.reversing_deck_undo then
@@ -435,7 +553,7 @@ function pd.deviceWillSleep()
 			vars.reversing_deck = false
 			vars.reversing_deck_undo = false
 		end
-		klondike:save_game()
+		scenemanager.newscene:save_game()
 	end
 
 	savegame()
@@ -453,4 +571,27 @@ function pd.update()
 	-- Catch-all stuff ...
 	gfx.sprite.update()
 	pd.timer.updateTimers()
+
+	local invert = save.invert
+	if invert == 0 then
+		should_invert = false
+	elseif invert == 1 then
+		should_invert = true
+	elseif invert == 2 then -- on noons
+		local time = gettime()
+		if time.hour >= 12 then
+			should_invert = true
+		else
+			should_invert = false
+		end
+	elseif invert == 3 then -- on sixes
+		local time = gettime()
+		if (time.hour < 6) or (time.hour >= 18) then
+			should_invert = true
+		else
+			should_invert = false
+		end
+	end
+
+	pd.display.setInverted(should_invert)
 end

@@ -223,7 +223,6 @@ function randomizecardsfx(sfx1, sfx2, sfx3, sfx4, sfx5, rate)
 		if sfx4 ~= nil then sfc += 1 end
 		if sfx5 ~= nil then sfc += 1 end
 		if sfc == 0 then return end
-		print(sfc)
 		local rand = randInt(1, sfc)
 		if rand == 1 then
 			sfx1:setRate(rate or 1)

@@ -36,7 +36,7 @@ function statistics:initialize(args)
 
 	vars = {
 		handler = '',
-		categories = {'all_modes', 'klondike'},
+		categories = {'all_modes', 'klondike', 'spiderette', 'yukon'},
 		category_selection = 1,
 		category_offset = 0,
 		category_target = 0,
@@ -45,6 +45,15 @@ function statistics:initialize(args)
 
 	if save.seenpickup then
 		table.insert(vars.categories, 'pickup')
+	end
+
+	if last_played_mode ~= nil then
+		for i = 1, #vars.categories do
+			if last_played_mode == vars.categories[i] then
+				vars.category_selection = i
+				break
+			end
+		end
 	end
 
 	set_music_level(1)
@@ -102,13 +111,38 @@ function statistics:draw()
 
 		-- Total games played
 		drawtext(pixolde, text('statistics_games_played'), 10, 52)
-		num = (save.games_played_klondike + save.games_played_pickup)
-		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'play' or 'played')), 390, 52, right)
+		local play_num = (save.games_played_klondike + save.games_played_spiderette + save.games_played_yukon + save.games_played_pickup)
+		drawtext(pixolde, commalize(play_num) .. text('statistics_' .. (play_num == 1 and 'play' or 'played')), 390, 52, right)
 
 		-- Total games won
 		drawtext(pixolde, text('statistics_games_won'), 10, 66)
-		num = save.games_won_klondike
-		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'win' or 'won')), 390, 66, right)
+		local win_num = (save.games_won_klondike + save.games_won_spiderette + save.games_won_yukon + save.games_won_pickup)
+		drawtext(pixolde, commalize(win_num) .. text('statistics_' .. (win_num == 1 and 'win' or 'won')), 390, 66, right)
+
+		-- Win rate
+		drawtext(pixolde, text('statistics_win_rate'), 10, 80)
+		num = (win_num / play_num) * 100
+		if play_num == 0 then
+			drawtext(pixolde, text('na'), 390, 80, right)
+		else
+			drawtext(pixolde, format('%.02f', num) .. text('statistics_rate'), 390, 80, right)
+		end
+
+		-- Total moves made
+		drawtext(pixolde, text('statistics_total_moves'), 10, 94)
+		local moves_num = (save.total_moves_klondike + save.total_moves_spiderette + save.total_moves_yukon + save.total_moves_pickup)
+		drawtext(pixolde, commalize(moves_num) .. text('statistics_' .. (moves_num == 1 and 'move' or 'moves')), 390, 94, right)
+
+		-- Total undos
+		drawtext(pixolde, text('statistics_total_undos'), 10, 108)
+		local undos_num = (save.total_undos_klondike + save.total_undos_spiderette + save.total_undos_yukon + save.total_undos_pickup)
+		drawtext(pixolde, commalize(undos_num) .. text('statistics_' .. (undos_num == 1 and 'undo' or 'undos')), 390, 108, right)
+
+		-- Total moves minus total undos
+		drawtext(pixolde, text('statistics_moves_minus_undos'), 10, 122)
+		num = (moves_num - undos_num)
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 122, right)
+
 	elseif cat == 'klondike' then
 		-- Total play time
 		drawtext(pixolde, text('statistics_playtime'), 10, 38)
@@ -128,7 +162,7 @@ function statistics:draw()
 		drawtext(pixolde, text('statistics_win_rate'), 10, 80)
 		num = (save.games_won_klondike / save.games_played_klondike) * 100
 		if save.games_played_klondike == 0 then
-			drawtext(pixolde, text('na'), 390, 77, right)
+			drawtext(pixolde, text('na'), 390, 80, right)
 		else
 			drawtext(pixolde, format('%.02f', num) .. text('statistics_rate'), 390, 80, right)
 		end
@@ -181,39 +215,191 @@ function statistics:draw()
 		-- Total deck passes
 		drawtext(pixolde, text('statistics_total_deck_passes'), 10, 192)
 		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'deck_pass' or 'deck_passes')), 390, 192, right)
+	elseif cat == 'spiderette' then
+		-- Total play time
+		drawtext(pixolde, text('statistics_playtime'), 10, 38)
+		drawtext(pixolde, self:gethms(save.gametime_spiderette, true), 390, 38, right)
+
+		-- Total games played
+		drawtext(pixolde, text('statistics_games_played'), 10, 52)
+		num = save.games_played_spiderette
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'play' or 'played')), 390, 52, right)
+
+		-- Total games won
+		drawtext(pixolde, text('statistics_games_won'), 10, 66)
+		num = save.games_won_spiderette
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'win' or 'won')), 390, 66, right)
+
+		-- Win rate
+		drawtext(pixolde, text('statistics_win_rate'), 10, 80)
+		num = (save.games_won_spiderette / save.games_played_spiderette) * 100
+		if save.games_played_spiderette == 0 then
+			drawtext(pixolde, text('na'), 390, 80, right)
+		else
+			drawtext(pixolde, format('%.02f', num) .. text('statistics_rate'), 390, 80, right)
+		end
+
+		-- Highest score in a game
+		drawtext(pixolde, text('statistics_high_score'), 10, 94)
+		if save.score_spiderette == 0 then
+			drawtext(pixolde, text('na'), 390, 94, right)
+		else
+			drawtext(pixolde, commalize(save.score_spiderette) .. text('statistics_points'), 390, 94, right)
+		end
+
+		-- Best time in a game
+		drawtext(pixolde, text('statistics_best_time'), 10, 108)
+		if save.best_time_spiderette == 0 then
+			drawtext(pixolde, text('na'), 390, 108, right)
+		else
+			drawtext(pixolde, self:gethms(save.best_time_spiderette), 390, 108, right)
+		end
+
+		-- Fewest moves in a game
+		drawtext(pixolde, text('statistics_lowest_moves'), 10, 122)
+		num = save.lowest_moves_spiderette
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 122, right)
+
+		-- Total moves made
+		drawtext(pixolde, text('statistics_total_moves'), 10, 136)
+		num = save.total_moves_spiderette
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 136, right)
+
+		-- Total undos
+		drawtext(pixolde, text('statistics_total_undos'), 10, 150)
+		num = save.total_undos_spiderette
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'undo' or 'undos')), 390, 150, right)
+
+		-- Total moves minus total undos
+		drawtext(pixolde, text('statistics_moves_minus_undos'), 10, 164)
+		num = save.total_moves_spiderette - save.total_undos_spiderette
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 164, right)
+
+		-- Total moves minus total undos
+		drawtext(pixolde, text('statistics_total_deals'), 10, 178)
+		num = save.deals_spiderette
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'deal' or 'deals')), 390, 178, right)
+	elseif cat == 'yukon' then
+		-- Total play time
+		drawtext(pixolde, text('statistics_playtime'), 10, 38)
+		drawtext(pixolde, self:gethms(save.gametime_yukon, true), 390, 38, right)
+
+		-- Total games played
+		drawtext(pixolde, text('statistics_games_played'), 10, 52)
+		num = save.games_played_yukon
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'play' or 'played')), 390, 52, right)
+
+		-- Total games won
+		drawtext(pixolde, text('statistics_games_won'), 10, 66)
+		num = save.games_won_yukon
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'win' or 'won')), 390, 66, right)
+
+		-- Win rate
+		drawtext(pixolde, text('statistics_win_rate'), 10, 80)
+		num = (save.games_won_yukon / save.games_played_yukon) * 100
+		if save.games_played_yukon == 0 then
+			drawtext(pixolde, text('na'), 390, 80, right)
+		else
+			drawtext(pixolde, format('%.02f', num) .. text('statistics_rate'), 390, 80, right)
+		end
+
+		-- Highest score in a game
+		drawtext(pixolde, text('statistics_high_score'), 10, 94)
+		if save.score_yukon == 0 then
+			drawtext(pixolde, text('na'), 390, 94, right)
+		else
+			drawtext(pixolde, commalize(save.score_yukon) .. text('statistics_points'), 390, 94, right)
+		end
+
+		-- Best time in a game
+		drawtext(pixolde, text('statistics_best_time'), 10, 108)
+		if save.best_time_yukon == 0 then
+			drawtext(pixolde, text('na'), 390, 108, right)
+		else
+			drawtext(pixolde, self:gethms(save.best_time_yukon), 390, 108, right)
+		end
+
+		-- Fewest moves in a game
+		drawtext(pixolde, text('statistics_lowest_moves'), 10, 122)
+		num = save.lowest_moves_yukon
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 122, right)
+
+		-- Total moves made
+		drawtext(pixolde, text('statistics_total_moves'), 10, 136)
+		num = save.total_moves_yukon
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 136, right)
+
+		-- Total undos
+		drawtext(pixolde, text('statistics_total_undos'), 10, 150)
+		num = save.total_undos_yukon
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'undo' or 'undos')), 390, 150, right)
+
+		-- Total moves minus total undos
+		drawtext(pixolde, text('statistics_moves_minus_undos'), 10, 164)
+		num = save.total_moves_yukon - save.total_undos_yukon
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 164, right)
 	elseif cat == 'pickup' then
 		-- Total play time
 		drawtext(pixolde, text('statistics_playtime'), 10, 38)
 		drawtext(pixolde, self:gethms(save.gametime_pickup), 390, 38, right)
 
 		-- Total games played
-		drawtext(pixolde, text('statistics_games_played'), 10, 53)
+		drawtext(pixolde, text('statistics_games_played'), 10, 52)
 		num = save.games_played_pickup
-		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'play' or 'played')), 390, 53, right)
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'play' or 'played')), 390, 52, right)
+
+		-- Total games won
+		drawtext(pixolde, text('statistics_games_finished'), 10, 66)
+		num = save.games_won_pickup
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'finish' or 'fonish')), 390, 66, right)
+
+		-- Win rate
+		drawtext(pixolde, text('statistics_finish_rate'), 10, 80)
+		num = (save.games_won_pickup / save.games_played_pickup) * 100
+		if save.games_played_pickup == 0 then
+			drawtext(pixolde, text('na'), 390, 80, right)
+		else
+			drawtext(pixolde, format('%.02f', num) .. text('statistics_fin_rate'), 390, 80, right)
+		end
 
 		-- Highest score in a game
-		drawtext(pixolde, text('statistics_high_score'), 10, 68)
+		drawtext(pixolde, text('statistics_high_score'), 10, 94)
 		if save.score_pickup == 0 then
-			drawtext(pixolde, text('na'), 390, 68, right)
+			drawtext(pixolde, text('na'), 390, 94, right)
 		else
-			drawtext(pixolde, commalize(save.score_pickup) .. text('statistics_points'), 390, 68, right)
+			drawtext(pixolde, commalize(save.score_pickup) .. text('statistics_points'), 390, 94, right)
 		end
 
 		-- Best time in a game
-		drawtext(pixolde, text('statistics_best_time'), 10, 83)
+		drawtext(pixolde, text('statistics_best_time'), 10, 108)
 		if save.best_time_pickup == 0 then
-			drawtext(pixolde, text('na'), 390, 83, right)
+			drawtext(pixolde, text('na'), 390, 108, right)
 		else
-			drawtext(pixolde, self:gethms(save.best_time_pickup), 390, 83, right)
+			drawtext(pixolde, self:gethms(save.best_time_pickup), 390, 108, right)
 		end
 
-		drawtext(pixolde, text('statistics_countups'), 10, 98)
-		num = save.countups_pickup
-		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'up' or 'ups')), 390, 98, right)
+		-- Total moves made
+		drawtext(pixolde, text('statistics_total_moves'), 10, 122)
+		num = save.total_moves_pickup
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 122, right)
 
-		drawtext(pixolde, text('statistics_countdowns'), 10, 113)
+		-- Total undos
+		drawtext(pixolde, text('statistics_total_undos'), 10, 136)
+		num = save.total_undos_pickup
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'undo' or 'undos')), 390, 136, right)
+
+		-- Total moves minus total undos
+		drawtext(pixolde, text('statistics_moves_minus_undos'), 10, 150)
+		num = save.total_moves_pickup - save.total_undos_pickup
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'move' or 'moves')), 390, 150, right)
+
+		drawtext(pixolde, text('statistics_countups'), 10, 164)
+		num = save.countups_pickup
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'up' or 'ups')), 390, 164, right)
+
+		drawtext(pixolde, text('statistics_countdowns'), 10, 178)
 		num = save.countdowns_pickup
-		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'down' or 'downs')), 390, 113, right)
+		drawtext(pixolde, commalize(num) .. text('statistics_' .. (num == 1 and 'down' or 'downs')), 390, 178, right)
 	end
 
 	if save.control_bar then

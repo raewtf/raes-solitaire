@@ -45,7 +45,7 @@ function highscores:initialize(args)
 
 	vars = {
 		handler = '',
-		categories = {'klondike_score', 'klondike_daily_score', 'klondike_lowest_moves'},
+		categories = {'klondike_score', 'klondike_daily_score', 'klondike_best_time', 'klondike_lowest_moves', 'spiderette_score', 'spiderette_daily_score', 'spiderette_best_time', 'spiderette_lowest_moves', 'yukon_score', 'yukon_daily_score', 'yukon_best_time', 'yukon_lowest_moves'},
 		loading = false,
 		category_selection = 1,
 		category_offset = 0,
@@ -58,12 +58,22 @@ function highscores:initialize(args)
 	if save.seenpickup then
 		table.insert(vars.categories, 'pickup_score')
 		table.insert(vars.categories, 'pickup_daily_score')
+		table.insert(vars.categories, 'pickup_best_time')
 	end
 
 	-- individual result and best tables, to limit refreshing on category hops
 	for i = 1, #vars.categories do
 		vars.results[vars.categories[i] .. '_result'] = {}
 		vars.bests[vars.categories[i] .. '_best'] = {}
+	end
+
+	if last_played_mode ~= nil then
+		for i = 1, #vars.categories do
+			if string.find(vars.categories[i], last_played_mode) then
+				vars.category_selection = i
+				break
+			end
+		end
 	end
 
 	self:refresh()
@@ -85,7 +95,7 @@ function highscores:update()
 	end
 
 	local gmt = pd.getGMTTime()
-	if gmt.hour == 0 and gmt.minute == 0 and gmt.second == 0 and not vars.loading and (vars.categories[vars.category_selection] == 'klondike_daily_score' or vars.categories[vars.category_selection] == 'pickup_daily_score') then
+	if gmt.hour == 0 and gmt.minute == 0 and gmt.second == 0 and not vars.loading and (vars.categories[vars.category_selection] == 'klondike_daily_score' or vars.categories[vars.category_selection] == 'spiderette_daily_score' or vars.categories[vars.category_selection] == 'yukon_daily_score' or vars.categories[vars.category_selection] == 'pickup_daily_score') then
 		self:refresh()
 	end
 end
@@ -114,20 +124,24 @@ function highscores:draw()
 		for i = 1, min(#result.scores, 9) do
 			drawtext(pixolde, ordinal(i) .. '.', 10, 23 + (i * 15))
 			drawtext(pixolde_bold, result.scores[i].player, 38, 23 + (i * 15))
-			local val = result.scores[i].value
-			local appendix = ''
-			if cat == 'klondike_score' or cat == 'klondike_daily_score' or cat == 'pickup_score' then
-				appendix = text('statistics_points')
-			elseif cat == 'klondike_lowest_moves' then
-				appendix = text(val == 1 and 'statistics_move' or 'statistics_moves')
-			elseif cat == 'pickup_countups' then
-				appendix = text(val == 1 and 'statistics_up' or 'statistics_ups')
-			elseif cat == 'pickup_countdowns' then
-				appendix = text(val == 1 and 'statistics_down' or 'statistics_downs')
+			if cat == 'klondike_best_time' or cat == 'spiderette_best_time' or cat == 'yukon_best_time' or cat == 'pickup_best_time' then
+				local val = result.scores[i].value
+				local time = floor(val / 60) .. ':' .. format('%02d', floor(val % 60))
+				drawtext(pixolde, time, 390, 23 + (i * 15), right)
+			else
+				local val = result.scores[i].value
+				local appendix = ''
+				if cat == 'klondike_score' or cat == 'klondike_daily_score' or cat == 'spiderette_score' or cat == 'spiderette_daily_score' or cat == 'yukon_score' or cat == 'yukon_daily_score' or cat == 'pickup_score' or cat == 'pickup_daily_score' then
+					appendix = text('statistics_points')
+				elseif cat == 'klondike_lowest_moves' or cat == 'spiderette_lowest_moves' or cat == 'yukon_lowest_moves' then
+					appendix = text(val == 1 and 'statistics_move' or 'statistics_moves')
+				elseif cat == 'pickup_countups' then
+					appendix = text(val == 1 and 'statistics_up' or 'statistics_ups')
+				elseif cat == 'pickup_countdowns' then
+					appendix = text(val == 1 and 'statistics_down' or 'statistics_downs')
+				end
+				drawtext(pixolde, commalize(val) .. appendix, 390, 23 + (i * 15), right)
 			end
-			drawtext(pixolde, commalize(val) .. appendix, 390, 23 + (i * 15), right)
-
-			-- TOOD: if board is daily, draw refresh timer as well
 		end
 
 		if best.player ~= nil then
@@ -146,20 +160,26 @@ function highscores:draw()
 			drawtext(pixolde_bold, best.player, 38, 198 + (save.control_bar and 0 or 18))
 			local w = textwidth(pixolde_bold, best.player)
 			drawtext(pixolde_italic, text('scores_you'), 43 + w, 198 + (save.control_bar and 0 or 18))
-			local val = best.value
-			local appendix = ''
-			if cat == 'klondike_score' or cat == 'klondike_daily_score' or cat == 'pickup_score' then
-				appendix = text('statistics_points')
-			elseif cat == 'klondike_lowest_moves' then
-				appendix = text(val == 1 and 'statistics_move' or 'statistics_moves')
-			elseif cat == 'klondike_games_won' then
-				appendix = text(val == 1 and 'statistics_win' or 'statistics_won')
-			elseif cat == 'pickup_countups' then
-				appendix = text(val == 1 and 'statistics_up' or 'statistics_ups')
-			elseif cat == 'pickup_countdowns' then
-				appendix = text(val == 1 and 'statistics_down' or 'statistics_downs')
+			if cat == 'klondike_best_time' or cat == 'spiderette_best_time' or cat == 'yukon_best_time' or cat == 'pickup_best_time' then
+				local val = best.value
+				local time = floor(val / 60) .. ':' .. format('%02d', floor(val % 60))
+				drawtext(pixolde, time, 390, 198 + (save.control_bar and 0 or 18), right)
+			else
+				local val = best.value
+				local appendix = ''
+				if cat == 'klondike_score' or cat == 'klondike_daily_score' or cat == 'spiderette_score' or cat == 'spiderette_daily_score' or cat == 'yukon_score' or cat == 'yukon_daily_score' or cat == 'pickup_score' or cat == 'pickup_daily_score' then
+					appendix = text('statistics_points')
+				elseif cat == 'klondike_lowest_moves' or cat == 'spiderette_lowest_moves' then
+					appendix = text(val == 1 and 'statistics_move' or 'statistics_moves')
+				elseif cat == 'klondike_games_won' then
+					appendix = text(val == 1 and 'statistics_win' or 'statistics_won')
+				elseif cat == 'pickup_countups' then
+					appendix = text(val == 1 and 'statistics_up' or 'statistics_ups')
+				elseif cat == 'pickup_countdowns' then
+					appendix = text(val == 1 and 'statistics_down' or 'statistics_downs')
+				end
+				drawtext(pixolde, commalize(val) .. appendix, 390, 198 + (save.control_bar and 0 or 18), right)
 			end
-			drawtext(pixolde, commalize(val) .. appendix, 390, 198 + (save.control_bar and 0 or 18), right)
 		end
 	elseif result == 'fail' then -- show fail state
 		drawimagetable(assets.failed, floor(value('failed_anim')), 170, 90 + (save.control_bar and 0 or 9))

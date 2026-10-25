@@ -8,7 +8,10 @@ local floor <const> = math.floor
 local ceil <const> = math.ceil
 
 import 'klondike'
+import 'spiderette'
+import 'yukon'
 import 'pickup'
+
 import 'statistics'
 import 'highscores'
 import 'settings'
@@ -32,8 +35,6 @@ function title:init(...)
 	self:add()
 end
 
--- TODO: 52-pickup how-to-play slides
-
 function title:initialize(args)
 	assets = {
 		logo = newimage('images/logo'),
@@ -46,21 +47,22 @@ function title:initialize(args)
 		remember = args[1] or '',
 		fade_in = args[2] or false,
 		handler = '',
+		show_which_list = 'selections',
 		selections = {},
 		selection = 1,
+		mode_selections = {},
+		mode_selection = 1,
 		hit_edge = false,
 		cards_offset = 0,
 		sequence = {'right', 'up', 'b', 'down', 'up', 'b', 'down', 'up', 'b'},
 		sequenceindex = 1,
 		howtoplay_step = 1,
 		howtoplay_klondike_max = 6,
+		howtoplay_spiderette_max = 8,
+		howtoplay_yukon_max = 6,
 		howtoplay_pickup_max = 2,
 	}
 	afterdelay('handler_delay', transitiontime, function() vars.handler = 'title' end)
-
-	if save.snapshot ~= nil then
-		table.insert(vars.selections, 'continue')
-	end
 
 	-- prepping box for potential pop-up
 	assets.box = newimage('images/box')
@@ -69,12 +71,12 @@ function title:initialize(args)
 	vars.box_hit_edge = false
 	newtimer('box', 0, 1, 1)
 
-	table.insert(vars.selections, 'klondike')
-	if save.seenpickup then
-		table.insert(vars.selections, 'pickup')
+	if save.snapshot ~= nil then
+		table.insert(vars.selections, 'continue')
 	end
+	table.insert(vars.selections, 'play')
 	table.insert(vars.selections, 'statistics')
-	if catalog then
+	if catalog and save.global then
 		table.insert(vars.selections, 'highscores')
 	end
 	table.insert(vars.selections, 'settings')
@@ -87,6 +89,13 @@ function title:initialize(args)
 				break
 			end
 		end
+	end
+
+	table.insert(vars.mode_selections, 'klondike')
+	table.insert(vars.mode_selections, 'spiderette')
+	table.insert(vars.mode_selections, 'yukon')
+	if save.seenpickup then
+		table.insert(vars.mode_selections, 'pickup')
 	end
 
 	if vars.fade_in then
@@ -109,24 +118,22 @@ function title:update()
 	if pd.buttonJustPressed('a') then self:keypressed('a') end
 
 	if vars.sequenceindex > #vars.sequence and not save.seenpickup then
-		-- TODO: save.seenpickup = true
-		-- TODO: playsound(win)
-		-- TODO: duck music for win SFX
-		--[[ TODO:
-		for i = 1, #vars.selections do
-			if vars.selections[i] == 'klondike' then
-				table.insert(vars.selections, i + 1, 'pickup')
-				break
+		save.seenpickup = true
+		set_music_volume(0.25)
+		playsound(win)
+		afterdelay('unduck_volume', 2300, function()
+			if vars.handler ~= '' then
+				set_music_volume(1, 700)
 			end
-		end
-		]]
+		end)
+		table.insert(vars.mode_selections, 'pickup')
 	end
 
-	vars.cards_offset -= pd.getCrankChange()
+	vars.cards_offset -= floor(pd.getCrankChange() / 2) * 2
 
 	local ticks = pd.getCrankTicks(4)
 
-	if vars.handler == 'box_inprogress' and not vars.box_moving then
+	if (vars.handler == 'box_inprogress' and not vars.box_moving) then
 		if ticks > 0 then
 			vars.box_selection += 1
 			if vars.box_selection > 2 then
@@ -152,7 +159,7 @@ function title:update()
 				vars.box_hit_edge = false
 			end
 		end
-	else
+	elseif vars.handler == 'title' then
 		if ticks > 0 then
 			vars.selection += 1
 			if vars.selection > #vars.selections then
@@ -169,6 +176,32 @@ function title:update()
 			vars.selection -= 1
 			if vars.selection < 1 then
 				vars.selection = 1
+				if not vars.hit_edge then
+					vars.hit_edge = true
+					playsound(doink)
+				end
+			else
+				playsound(move)
+				vars.hit_edge = false
+			end
+		end
+	elseif vars.handler == 'mode' then
+		if ticks > 0 then
+			vars.mode_selection += 1
+			if vars.mode_selection > #vars.mode_selections then
+				vars.mode_selection = #vars.mode_selections
+				if not vars.hit_edge then
+					vars.hit_edge = true
+					playsound(doink)
+				end
+			else
+				playsound(move)
+				vars.hit_edge = false
+			end
+		elseif ticks < 0 then
+			vars.mode_selection -= 1
+			if vars.mode_selection < 1 then
+				vars.mode_selection = 1
 				if not vars.hit_edge then
 					vars.hit_edge = true
 					playsound(doink)
@@ -220,17 +253,31 @@ function title:draw()
 		end
 	end
 
+	local show_which_list = vars.show_which_list
+
 	if save.control_bar then
 		drawimage(assets.accent_small, 276, 0)
 
-		for i = 1, #vars.selections do
-			drawtext(vars.selection == i and pixolde_bold or pixolde, text('title_' .. vars.selections[i]), 338, 63 + ((i - (#vars.selections / 2)) * 15), center)
+		if show_which_list == 'selections' then
+			for i = 1, #vars.selections do
+				drawtext(vars.selection == i and pixolde_bold or pixolde, text('title_' .. vars.selections[i]), 338, 63 + ((i - (#vars.selections / 2)) * 15), center)
+			end
+		elseif show_which_list == 'mode_selections' then
+			for i = 1, #vars.mode_selections do
+				drawtext(vars.mode_selection == i and pixolde_bold or pixolde, text('title_' .. vars.mode_selections[i]), 338, 63 + ((i - (#vars.mode_selections / 2)) * 15), center)
+			end
 		end
 	else
 		drawimage(assets.accent_large, 260, 0)
 
-		for i = 1, #vars.selections do
-			drawtext(vars.selection == i and pixolde_bold or pixolde, text('title_' .. vars.selections[i]), 331, 73 + ((i - (#vars.selections / 2)) * 15), center)
+		if show_which_list == 'selections' then
+			for i = 1, #vars.selections do
+				drawtext(vars.selection == i and pixolde_bold or pixolde, text('title_' .. vars.selections[i]), 331, 73 + ((i - (#vars.selections / 2)) * 15), center)
+			end
+		elseif show_which_list == 'mode_selections' then
+			for i = 1, #vars.mode_selections do
+				drawtext(vars.mode_selection == i and pixolde_bold or pixolde, text('title_' .. vars.mode_selections[i]), 331, 73 + ((i - (#vars.mode_selections / 2)) * 15), center)
+			end
 		end
 	end
 
@@ -249,11 +296,23 @@ function title:draw()
 			drawtext(vars.box_selection == 1 and pixolde_bold or pixolde, text('box_newgame'), 200, 140 + box_offset, center)
 			drawtext(vars.box_selection == 2 and pixolde_bold or pixolde, text('box_nevermind'), 200, 155 + box_offset, center)
 		elseif find(vars.handler, 'howtoplay_') then
-			if vars.handler == 'howtoplay_klondike' then
+			if vars.handler == 'howtoplay_klondike' or vars.handler == 'howtoplay_yukon' then
 				if vars.howtoplay_step == 4 or vars.howtoplay_step == 5 then
 					drawtext(pixolde_bold, text(vars.handler .. '_standard_scoring'), 200, 68 + box_offset, center)
 				elseif vars.howtoplay_step == 6 then
 					drawtext(pixolde_bold, text(vars.handler .. '_vegas_scoring'), 200, 68 + box_offset, center)
+				else
+					drawtext(pixolde_bold, text(vars.handler), 200, 68 + box_offset, center)
+				end
+			elseif vars.handler == 'howtoplay_spiderette' then
+				if vars.howtoplay_step > 6 then
+					drawtext(pixolde_bold, text(vars.handler .. '_standard_scoring'), 200, 68 + box_offset, center)
+				else
+					drawtext(pixolde_bold, text(vars.handler), 200, 68 + box_offset, center)
+				end
+			elseif vars.handler == 'howtoplay_pickup' then
+				if vars.howtoplay_step > 1 then
+					drawtext(pixolde_bold, text(vars.handler .. '_scoring'), 200, 68 + box_offset, center)
 				else
 					drawtext(pixolde_bold, text(vars.handler), 200, 68 + box_offset, center)
 				end
@@ -279,19 +338,33 @@ function title:draw()
 		elseif vars.handler == 'box_inprogress' then
 			controls = text('control_move_vert') .. text('control_select') .. text('control_back')
 		elseif find(vars.handler, 'howtoplay_') then
-			if vars.howtoplay_step == vars[vars.handler .. '_max'] then
-				controls = text('control_howtoplay_previous') .. text('control_howtoplay_close_a')
-			elseif vars.howtoplay_step > 1 then
-				controls = text('control_howtoplay_previous') .. text('control_howtoplay_next')
+			if vars[vars.handler .. '_max'] == 1 then
+				controls = text('control_howtoplay_close_all')
 			else
-				controls = text('control_howtoplay_close_b') .. text('control_howtoplay_next')
+				if vars.howtoplay_step > 1 then
+					controls = text('control_howtoplay_previous')
+				else
+					controls = text('control_howtoplay_close_b')
+				end
+
+				if vars.howtoplay_step == vars[vars.handler .. '_max'] then
+					controls = controls .. text('control_howtoplay_close_a')
+				else
+					controls = controls .. text('control_howtoplay_next')
+				end
 			end
 		else
 			controls = text('control_move_vert')
-			if vars.selections[vars.selection] == 'klondike' or vars.selections[vars.selection] == 'pickup' then
-				controls = controls .. text('control_play') .. text('control_howtoplay')
-			elseif vars.selections[vars.selection] == 'continue' then
-				controls = controls .. text('control_play')
+			if vars.handler == 'mode' then
+				if vars.mode_selections[vars.mode_selection] == 'klondike' or vars.mode_selections[vars.mode_selection] == 'spiderette' or vars.mode_selections[vars.mode_selection] == 'yukon' or vars.mode_selections[vars.mode_selection] == 'pickup' then
+					controls = controls .. text('control_play') .. text('control_howtoplay')
+				elseif vars.mode_selections[vars.mode_selection] == 'continue' then
+					controls = controls .. text('control_play')
+				else
+					controls = controls .. text('control_select')
+				end
+
+				controls = controls .. text('control_back')
 			else
 				controls = controls .. text('control_select')
 			end
@@ -352,7 +425,15 @@ function title:keypressed(button)
 				timerendedcallback('box')
 				resettimer('box', 150, value('box'), 1, 'inSine', function()
 					save.snapshot = nil
-					scenemanager:transitionscene(klondike)
+					if vars.mode_selections[vars.mode_selection] == 'klondike' then
+						scenemanager:transitionscene(klondike)
+					elseif vars.mode_selections[vars.mode_selection] == 'spiderette' then
+						scenemanager:transitionscene(spiderette)
+					elseif vars.mode_selections[vars.mode_selection] == 'yukon' then
+						scenemanager:transitionscene(yukon)
+					elseif vars.mode_selections[vars.mode_selection] == 'pickup' then
+						scenemanager:transitionscene(pickup)
+					end
 				end)
 			elseif vars.box_selection == 2 then
 				playsound(accept)
@@ -360,7 +441,7 @@ function title:keypressed(button)
 				timerendedcallback('box')
 				set_music_level(2)
 				resettimer('box', 150, value('box'), 1, 'inSine', function()
-					vars.handler = 'title'
+					vars.handler = 'mode'
 				end)
 			end
 		elseif button == 'b' then
@@ -369,42 +450,36 @@ function title:keypressed(button)
 			timerendedcallback('box')
 			set_music_level(2)
 			resettimer('box', 150, value('box'), 1, 'inSine', function()
-				vars.handler = 'title'
+				vars.handler = 'mode'
 			end)
 		end
 	elseif find(vars.handler, 'howtoplay_') and not vars.box_moving then
 		local max = vars[vars.handler .. '_max']
-		if vars.howtoplay_step == max then
-			if button == 'left' or button == 'b' then
+		if button == 'left' or button == 'b' then
+			if vars.howtoplay_step > 1 then
 				playsound(move)
 				vars.howtoplay_step -= 1
-			elseif button == 'right' or button == 'a' then
+			else
 				playsound(bump)
 				vars.box_moving = true
 				timerendedcallback('box')
 				set_music_level(2)
 				resettimer('box', 150, value('box'), 1, 'inSine', function()
-					vars.handler = 'title'
+					vars.handler = 'mode'
 				end)
 			end
-		elseif vars.howtoplay_step > 1 then
-			if button == 'left' or button == 'b' then
-				playsound(move)
-				vars.howtoplay_step -= 1
-			elseif button == 'right' or button == 'a' then
-				playsound(move)
-				vars.howtoplay_step += 1
-			end
-		else
-			if button == 'left' or button == 'b' then
+		end
+
+		if button == 'right' or button == 'a' then
+			if vars.howtoplay_step == max then
 				playsound(bump)
 				vars.box_moving = true
 				timerendedcallback('box')
 				set_music_level(2)
 				resettimer('box', 150, value('box'), 1, 'inSine', function()
-					vars.handler = 'title'
+					vars.handler = 'mode'
 				end)
-			elseif button == 'right' or button == 'a' then
+			else
 				playsound(move)
 				vars.howtoplay_step += 1
 			end
@@ -452,24 +527,6 @@ function title:keypressed(button)
 			else
 				vars.sequenceindex = 1
 			end
-
-			if vars.selections[vars.selection] == 'klondike' then
-				vars.handler = 'howtoplay_klondike'
-				vars.howtoplay_step = 1
-				set_music_level(1)
-				resettimer('box', 150, value('box'), 0, 'outSine', function()
-					vars.box_moving = false
-				end)
-				playsound(accept)
-			elseif vars.selections[vars.selection] == 'pickup' then
-				vars.handler = 'howtoplay_pickup'
-				vars.howtoplay_step = 1
-				set_music_level(1)
-				resettimer('box', 150, value('box'), 0, 'outSine', function()
-					vars.box_moving = false
-				end)
-				playsound(accept)
-			end
 		elseif button == 'b' then
 			if vars.sequence[vars.sequenceindex] == 'b' then
 				vars.sequenceindex += 1
@@ -484,8 +541,100 @@ function title:keypressed(button)
 			end
 
 			if vars.selections[vars.selection] == 'continue' then
-				scenemanager:transitionscene(klondike, {}, true)
-			elseif vars.selections[vars.selection] == 'klondike' then
+				if save.snapshot.mode == 'klondike' then
+					scenemanager:transitionscene(klondike, {}, true)
+				elseif save.snapshot.mode == 'spiderette' then
+					scenemanager:transitionscene(spiderette, {}, true)
+				elseif save.snapshot.mode == 'yukon' then
+					scenemanager:transitionscene(yukon, {}, true)
+				elseif save.snapshot.mode == 'pickup' then
+					scenemanager:transitionscene(pickup, {}, true)
+				end
+			elseif vars.selections[vars.selection] == 'play' then
+				vars.show_which_list = 'mode_selections'
+				vars.handler = 'mode'
+				vars.hit_edge = false
+			elseif vars.selections[vars.selection] == 'statistics' then
+				scenemanager:transitionscene(statistics)
+			elseif vars.selections[vars.selection] == 'highscores' then
+				scenemanager:transitionscene(highscores)
+			elseif vars.selections[vars.selection] == 'settings' then
+				scenemanager:transitionscene(settings)
+			elseif vars.selections[vars.selection] == 'credits' then
+				scenemanager:transitionscene(credits)
+			end
+			playsound(accept)
+		end
+	elseif vars.handler == 'mode' then
+		if button == 'up' then
+			if vars.sequence[vars.sequenceindex] == 'up' then
+				vars.sequenceindex += 1
+			else
+				vars.sequenceindex = 1
+			end
+
+			vars.mode_selection -= 1
+			if vars.mode_selection < 1 then
+				vars.mode_selection = 1
+				playsound(doink)
+			else
+				playsound(move)
+				vars.hit_edge = false
+			end
+		elseif button == 'down' then
+			if vars.sequence[vars.sequenceindex] == 'down' then
+				vars.sequenceindex += 1
+			else
+				vars.sequenceindex = 1
+			end
+
+			vars.mode_selection += 1
+			if vars.mode_selection > #vars.mode_selections then
+				vars.mode_selection = #vars.mode_selections
+				playsound(doink)
+			else
+				playsound(move)
+				vars.hit_edge = false
+			end
+		elseif button == 'left' then
+			if vars.sequence[vars.sequenceindex] == 'left' then
+				vars.sequenceindex += 1
+			else
+				vars.sequenceindex = 1
+			end
+		elseif button == 'right' then
+			if vars.sequence[vars.sequenceindex] == 'right' then
+				vars.sequenceindex += 1
+			else
+				vars.sequenceindex = 1
+			end
+
+			vars.handler = 'howtoplay_' .. vars.mode_selections[vars.mode_selection]
+			vars.howtoplay_step = 1
+			set_music_level(1)
+			resettimer('box', 150, value('box'), 0, 'outSine', function()
+				vars.box_moving = false
+			end)
+			playsound(accept)
+		elseif button == 'b' then
+			if vars.sequence[vars.sequenceindex] == 'b' then
+				vars.sequenceindex += 1
+			else
+				vars.sequenceindex = 1
+			end
+
+			vars.show_which_list = 'selections'
+			vars.handler = 'title'
+			vars.hit_edge = false
+			playsound(bump)
+		elseif button == 'a' then
+			if vars.sequence[vars.sequenceindex] == 'a' then
+				vars.sequenceindex += 1
+			else
+				vars.sequenceindex = 1
+			end
+
+			if vars.mode_selections[vars.mode_selection] == 'klondike' then
 				if save.snapshot ~= nil then
 					-- game in progress
 					vars.handler = 'box_inprogress'
@@ -497,16 +646,42 @@ function title:keypressed(button)
 				else
 					scenemanager:transitionscene(klondike)
 				end
-			elseif vars.selections[vars.selection] == 'pickup' then
-				scenemanager:transitionscene(pickup)
-			elseif vars.selections[vars.selection] == 'statistics' then
-				scenemanager:transitionscene(statistics)
-			elseif vars.selections[vars.selection] == 'highscores' then
-				scenemanager:transitionscene(highscores)
-			elseif vars.selections[vars.selection] == 'settings' then
-				scenemanager:transitionscene(settings)
-			elseif vars.selections[vars.selection] == 'credits' then
-				scenemanager:transitionscene(credits)
+			elseif vars.mode_selections[vars.mode_selection] == 'spiderette' then
+				if save.snapshot ~= nil then
+					-- game in progress
+					vars.handler = 'box_inprogress'
+					vars.box_selection = 1
+					set_music_level(1)
+					resettimer('box', 150, value('box'), 0, 'outSine', function()
+						vars.box_moving = false
+					end)
+				else
+					scenemanager:transitionscene(spiderette)
+				end
+			elseif vars.mode_selections[vars.mode_selection] == 'yukon' then
+				if save.snapshot ~= nil then
+					-- game in progress
+					vars.handler = 'box_inprogress'
+					vars.box_selection = 1
+					set_music_level(1)
+					resettimer('box', 150, value('box'), 0, 'outSine', function()
+						vars.box_moving = false
+					end)
+				else
+					scenemanager:transitionscene(yukon)
+				end
+			elseif vars.mode_selections[vars.mode_selection] == 'pickup' then
+				if save.snapshot ~= nil then
+					-- game in progress
+					vars.handler = 'box_inprogress'
+					vars.box_selection = 1
+					set_music_level(1)
+					resettimer('box', 150, value('box'), 0, 'outSine', function()
+						vars.box_moving = false
+					end)
+				else
+					scenemanager:transitionscene(pickup)
+				end
 			end
 			playsound(accept)
 		end

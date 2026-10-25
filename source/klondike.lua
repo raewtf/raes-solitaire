@@ -26,7 +26,7 @@ function klondike:init(...)
 					if self:playing() then
 						self:save_game()
 					end
-					scenemanager:transitionsceneback(title, 'klondike')
+					scenemanager:transitionsceneback(title)
 				end
 			end)
 			menu:addMenuItem(text('slide_replaydeal'), function()
@@ -46,9 +46,12 @@ function klondike:init(...)
 	self:add()
 end
 
+-- TODO: guaranteed solvable mode
+
 function klondike:initialize(args)
+	last_played_mode = 'klondike'
+
 	assets = {
-		card_back = newimage('images/cards/' .. save.card_back .. '/back'),
 		cursor = newimage('images/cursors/' .. save.cursor),
 		box = newimage('images/box'),
 		background = newimage(400, 240, 'white'),
@@ -89,6 +92,7 @@ function klondike:initialize(args)
 	gfx.popContext()
 
 	vars = {
+		mode = 'klondike', -- immutable. this is the mode!
 		deck = args[1] or {}, -- where the reserve cards are. can accept a deck if provided one
 		continue = args[2] or false, -- if true, attempt to read status info from save-data
 		vegas_cumulative = args[3] or nil, -- if provided, will take the place of the default score in a new game. intended for vegas (cumulative) scoring
@@ -118,11 +122,12 @@ function klondike:initialize(args)
 		handler_x = 0, -- saving the X of the card last picked up by the hand so it can go back home later
 
 		-- hanging onto important save variables, such that they're preserved from game to game
-		deck_draw = save.deck_draw,
+		deck_draw = save.klondike_deck_draw,
 		undo_limit = save.undo_limit,
-		deck_passes = save.deck_passes,
-		deck_passes_left = save.deck_passes, -- number of passes through the deck remaining (0 = infinite)
-		scoring = save.scoring, -- scoring type
+		deck_passes = save.klondike_deck_passes,
+		deck_passes_left = save.klondike_deck_passes, -- number of passes through the deck remaining (0 = infinite)
+		scoring = save.klondike_scoring, -- scoring type
+		flip = save.klondike_flip,
 
 		left = true, -- last horizontal movement of the D-pad, for slot 3
 		undo_history = {},
@@ -138,10 +143,12 @@ function klondike:initialize(args)
 		extras_width = 0,
 		seen_no_moves_prompt = false,
 		seen_autocomplete_prompt = false,
+		won = false,
 
 		redealing = false, -- shuffle animation back into the hand before starting a new game
 		halt_animation = false, -- for stopping the intro animation if the user wants to re-deal, or go back to the title screen
 		qfqadr = false, -- queued for quit after deck reversal. sorry, folks, this one's weird!
+		crank_doink_protect = false,
 	}
 
 	-- prep timer for dialog box
@@ -155,15 +162,10 @@ function klondike:initialize(args)
 	-- anim for cursor
 	loopingtimer('anim_cursor', 1000, -5, 0, 'outSine')
 
-	for i = 2, 5 do
-		assets['card_backflip' .. i - 1] = assets.card_back:scaledImage(1.2 - (i * 0.2), 1)
-	end
-
 	set_music_level(1)
 
 	afterdelay('transition_delay', transitiontime + 100, function()
 		if (vars.continue == true and save.snapshot ~= nil) then -- continue data found, and we wanna use it. let's plunk it in
-			vars.undo_history = deepcopy(save.snapshot.undo_history)
 			vars.deck = deepcopy(save.snapshot.deck)
 			vars.deck_reverse = deepcopy(save.snapshot.deck_reverse)
 			vars.reversing_deck = save.snapshot.reversing_deck
@@ -205,23 +207,34 @@ function klondike:initialize(args)
 				local card = vars.deck_reverse[i]
 				card.y = -70 - (10 * i)
 			end
-			self:sort_3_card_instant()
+			self:sort_card_instant()
 
 			afterdelay('give_input', (700 / (save.anim_speed / 100)), function()
 				if not vars.halt_animation then
 					vars.handler = save.snapshot.handler
 					if vars.handler == 'auto' then
+						self:save_game() -- in case the player quits the game during the auto sequence, we can put them back just before it!
 						self:auto()
 					end
 					set_music_level(4)
 				end
 			end)
 
+			vars.score = save.snapshot.score
+			vars.vegas_score = save.snapshot.vegas_score
+			vars.seen_no_moves_prompt = save.snapshot.seen_no_moves_prompt
+			vars.seen_autocomplete_prompt = save.snapshot.seen_autocomplete_prompt
+			vars.won = save.snapshot.won
+			vars.oldtime = save.snapshot.oldtime
+			vars.undo_limit = save.snapshot.undo_limit
+			vars.timer_ticking = save.snapshot.timer_ticking
 			vars.deck_passes = save.snapshot.deck_passes
 			vars.deck_passes_left = save.snapshot.deck_passes_left
 			vars.time = save.snapshot.time
 			vars.moves = save.snapshot.moves
 			vars.selection = save.snapshot.selection
+			vars.scoring = save.snapshot.scoring
+			vars.flip = save.snapshot.flip
 
 			self:extras_width()
 		else -- start a new game
@@ -230,7 +243,7 @@ function klondike:initialize(args)
 			local deck = {} -- for initial shuffle
 			local new_deal = false
 
-			if save.possible then
+			if save.klondike_possible then
 				-- adding cards into final banks
 				for i = 1, 13 do
 					if vars.deck[1] == nil then
@@ -368,7 +381,7 @@ function klondike:update()
 
 		if find(vars.handler, 'box') and not vars.box_moving then
 			if ticks > 0 then
-				local selmax = (vars.handler == 'box_complete' and 3 or vars.handler == 'box_autocomplete' and 2)
+				local selmax = (vars.handler == 'box_complete' and 3 or vars.handler == 'box_no_moves' and 3 or vars.handler == 'box_autocomplete' and 2)
 
 				vars.box_selection += 1
 				if vars.box_selection > selmax then
@@ -414,15 +427,15 @@ function klondike:update()
 
 			if (save.crank_direction == 0 and ticks > 0) or (save.crank_direction == 1 and ticks < 0) or (save.crank_direction == 2 and ticks ~= 0) then
 				if vars.handler == 'playing' then
-					if save.crank == 1 then
+					if save.klondike_crank == 1 then
 						self:top_level_moves(false)
-					elseif save.crank == 2 then
+					elseif save.klondike_crank == 2 then
 						self:top_level_moves(true)
-					elseif save.crank == 3 then
+					elseif save.klondike_crank == 3 then
 						self:stack_level_moves()
 					end
 				else
-					if save.quickpick and vars.selection ~= 'deck' and vars.handler == vars.selection then self:pick_card() end
+					if save.quickpick and vars.selection ~= 'deck' and vars.handler == vars.selection then self:pick_card(true) end
 				end
 			end
 		end
@@ -552,16 +565,17 @@ function klondike:update()
 	end
 
 	-- if all the cards are either in the deck or facing upright (and there are no cards in the hand)
-	if facing_up == 52 and save.auto > 0 and (vars.handler ~= '' and vars.handler ~= 'animating' and not find(vars.handler, 'box')) and not vars.seen_autocomplete_prompt then
+	if facing_up == 52 and save.klondike_auto > 0 and (vars.handler ~= '' and vars.handler ~= 'animating' and not find(vars.handler, 'box')) and not vars.seen_autocomplete_prompt then
 		vars.seen_autocomplete_prompt = true
-		if save.auto == 1 then -- prompt
+		if save.klondike_auto == 1 then -- prompt
 			vars.handler = 'box_autocomplete'
 			vars.box_selection = 1
 			set_music_level(3)
 			resettimer('box', 150, value('box'), 0, 'outSine', function()
 				vars.box_moving = false
 			end)
-		elseif save.auto == 2 then -- auto
+		elseif save.klondike_auto == 2 then -- auto
+			self:save_game() -- in case the player quits the game during the auto sequence, we can put them back just before it!
 			self:auto()
 		end
 	end
@@ -570,7 +584,7 @@ function klondike:update()
 	-- TODO: calculate out if there are any immediate moves
 	if no_moves and not vars.seen_no_moves_prompt then
 		vars.seen_no_moves_prompt = true
-		if save.prompt_on_no_moves then
+		if save.klondike_prompt_on_no_moves then
 			vars.handler = 'box_no_moves'
 			vars.box_selection = 1
 			set_music_level(3)
@@ -641,21 +655,36 @@ function klondike:draw()
 	local deck = vars.deck
 	local decki
 	local deckl
+	local to_draw
 
+	-- if stack isn't empty, we need to try to draw it
 	if #deck > 0 then
-		if deck[1].f == deck[1].tf then drawimage(assets.stack, ((deck[1].x - 20) // 2) * 2, ((deck[1].y) // 2) * 2) end
-		for i = 1, #deck do
-			decki = deck[i]
-			if i == 1 then
-				self:draw_card(decki)
+		-- if the first card in the stack is properly positioned, draw the fake stack graphic, for the illusion of height
+		if deck[1].f == 1 then
+			drawimage(assets.stack, ((deck[1].x - 20) // 2) * 2, ((deck[1].y) // 2) * 2)
+		end
+		to_draw = {}
+		-- seeing which cards we should draw; from top to bottom
+		for n = #deck, 1, -1 do
+			decki = deck[n]
+			-- if this is the first card, add it to the draw queue no matter what.
+			if n == #deck then
+				to_draw[#to_draw + 1] = n
 			else
-				if deckl.x == decki.x and deckl.y == decki.y and deckl.f == decki.f then
+				-- if the X, flip, and rotation are aligned, and the Y positions are close enough,
+				if deckl.x == decki.x and ((deckl.y >= decki.y - 2) and (deckl.y <= decki.y + 2)) and deckl.f == 1 then
+					-- bottom of the visible stack! no more cards to draw
 					break
 				else
-					self:draw_card(decki)
+					-- this card will be visible. let's add it to the stack
+					to_draw[#to_draw + 1] = n
 				end
 			end
 			deckl = decki
+		end
+		-- now, actually draw the cards! only the ones we know we can see, though — from bottom to top.
+		for n = #to_draw, 1, -1 do
+			self:draw_card(deck[to_draw[n]])
 		end
 	end
 
@@ -664,20 +693,34 @@ function klondike:draw()
 	local deck_reversei
 	local deck_reversel
 
+	-- if stack isn't empty, we need to try to draw it
 	if #deck_reverse > 0 then
-		if deck_reverse[1].f == deck_reverse[1].tf then drawimage(assets.stack, ((deck_reverse[1].x - 20) // 2) * 2, ((deck_reverse[1].y) // 2) * 2) end
-		for i = 1, #deck_reverse do
-			deck_reversei = deck_reverse[i]
-			if i == 1 then
-				self:draw_card(deck_reversei)
+		-- if the first card in the stack is properly positioned, draw the fake stack graphic, for the illusion of height
+		if deck_reverse[1].f == 1 then
+			drawimage(assets.stack, ((deck_reverse[1].x - 20) // 2) * 2, ((deck_reverse[1].y) // 2) * 2)
+		end
+		to_draw = {}
+		-- seeing which cards we should draw; from top to bottom
+		for n = #deck_reverse, 1, -1 do
+			deck_reversei = deck_reverse[n]
+			-- if this is the first card, add it to the draw queue no matter what.
+			if n == #deck_reverse then
+				to_draw[#to_draw + 1] = n
 			else
-				if deck_reversel.x == deck_reversei.x and deck_reversel.y == deck_reversei.y and deck_reversel.f == deck_reversei.f then
+				-- if the X, flip, and rotation are aligned, and the Y positions are close enough,
+				if deck_reversel.x == deck_reversei.x and ((deck_reversel.y >= deck_reversei.y - 2) and (deck_reversel.y <= deck_reversei.y + 2)) and deck_reversel.f == 1 then
+					-- bottom of the visible stack! no more cards to draw
 					break
 				else
-					self:draw_card(deck_reversei)
+					-- this card will be visible. let's add it to the stack
+					to_draw[#to_draw + 1] = n
 				end
 			end
 			deck_reversel = deck_reversei
+		end
+		-- now, actually draw the cards! only the ones we know we can see, though — from bottom to top.
+		for n = #to_draw, 1, -1 do
+			self:draw_card(deck_reverse[to_draw[n]])
 		end
 	end
 
@@ -688,23 +731,36 @@ function klondike:draw()
 	local banksil
 
 	for i = 1, 4 do
+		-- get current stack
 		banksi = banks[i]
+		-- if stack isn't empty, we need to try to draw it
 		if #banksi > 0 then
-			drawimage(assets.stack, ((banksi[1].x - 20) // 2) * 2, ((banksi[1].y) // 2) * 2) -- fake stack for height factor
-			for n = 1, #banksi do
+			-- if the first card in the stack is properly positioned, draw the fake stack graphic, for the illusion of height
+			if banksi[1].f == 1 and banksi[1].r == 0 then
+				drawimage(assets.stack, ((banksi[1].x - 20) // 2) * 2, ((banksi[1].y) // 2) * 2)
+			end
+			to_draw = {}
+			-- seeing which cards we should draw; from top to bottom
+			for n = #banksi, 1, -1 do
 				banksin = banksi[n]
-				if n == 1 then -- if this is the first card, we should draw it no matter what.
-					self:draw_card(banksin)
+				-- if this is the first card, add it to the draw queue no matter what.
+				if n == #banksi then
+					to_draw[#to_draw + 1] = n
 				else
-					if banksil.x == banksin.x and banksil.y == banksin.y then
-						-- if there's a card above this at the same X and Y position, then we know it and everything else is obscured in the stack. skip the rest of the loop
+					-- if the X, flip, and rotation are aligned, and the Y positions are close enough,
+					if banksil.x == banksin.x and ((banksil.y >= banksin.y - 2) and (banksil.y <= banksin.y + 2)) and banksil.f == 1 and banksil.r == 0 then
+						-- bottom of the visible stack! no more cards to draw
 						break
 					else
-						-- this card is gonna be visible on-screen, and we should draw it.
-						self:draw_card(banksin)
+						-- this card will be visible. let's add it to the stack
+						to_draw[#to_draw + 1] = n
 					end
 				end
 				banksil = banksin
+			end
+			-- now, actually draw the cards! only the ones we know we can see, though — from bottom to top.
+			for n = #to_draw, 1, -1 do
+				self:draw_card(banksi[to_draw[n]])
 			end
 		end
 	end
@@ -851,7 +907,7 @@ function klondike:draw()
 						end
 					elseif find(selection, 'slot') then
 						if #table == 0 then
-							if hand[#hand].i == 13 or save.stack_anywhere then
+							if hand[#hand].i == 13 or save.klondike_stack_anywhere then
 								controls = controls .. text('control_put')
 							end
 						else
@@ -1005,7 +1061,7 @@ function klondike:get_handler_from_table(table)
 end
 
 -- A button action
-function klondike:pick_card()
+function klondike:pick_card(crank)
 	local selection_table = self:get_table_from_selection()
 	local hand = vars.hand
 	if (vars.handler == 'playing' or vars.handler == vars.selection) and (#selection_table > 0) and (find(vars.handler, 'slot') or (not find(vars.handler, 'slot')) and #hand == 0) then
@@ -1028,11 +1084,17 @@ function klondike:pick_card()
 					end
 				end
 			end
-		elseif (selection_table[#selection_table].tf ~= 1) and not save.flip and vars.handler == 'playing' then
+		elseif (selection_table[#selection_table].tf ~= 1) and not vars.flip and vars.handler == 'playing' then
 			-- We're flipping an un-flipped card over!
 			randomizecardsfx(put1, put2, put3, put4, put5)
 			selection_table[#selection_table].tf = 1
 			vars.score += 5
+			self:extras_width()
+		else
+			if not crank or not vars.crank_doink_protect then
+				vars.crank_doink_protect = true
+				playsound(doink)
+			end
 		end
 	elseif #hand > 0 and vars.selection ~= vars.handler then -- prevent king-starting slots from being put back immediately on one bonus press
 		-- We're dropping the entire stack in a new place
@@ -1048,7 +1110,7 @@ function klondike:pick_card()
 			end
 		elseif find(vars.selection, 'slot') then
 			if #selection_table == 0 then
-				if hand[#hand].i == 13 or save.stack_anywhere then
+				if hand[#hand].i == 13 or save.klondike_stack_anywhere then
 					self:put_card_down(selection_table)
 				end
 			else
@@ -1058,9 +1120,12 @@ function klondike:pick_card()
 			end
 		end
 	else -- nothing doing
-		playsound(doink)
+		if not crank or not vars.crank_doink_protect then
+			vars.crank_doink_protect = true
+			playsound(doink)
+		end
 	end
-	self:sort_3_card()
+	self:sort_card()
 end
 
 -- if match is true, we're putting the card somewhere new (A button action on card match)
@@ -1072,11 +1137,12 @@ function klondike:put_card_down(match, saving)
 	if not saving then
 		randomizecardsfx(put1, put2, put3, put4, put5)
 	end
+	vars.crank_doink_protect = false
 	if match ~= nil then
 		local existingstack = true
 		if #selection_table > 0 and selection_table[#selection_table].tf ~= 1 then
 			existingstack = false
-			if save.flip then
+			if vars.flip then
 				selection_table[#selection_table].tf = 1
 				vars.score += 5
 			end
@@ -1149,18 +1215,18 @@ function klondike:put_card_down(match, saving)
 		end
 	end
 	vars.handler = 'playing'
-	self:sort_3_card()
+	self:sort_card()
 	self:check_win()
 end
 
--- sorts reverse deck in 3-card play
-function klondike:sort_3_card()
+-- sorts reverse deck in multi-card play
+function klondike:sort_card()
+	local deck_reverse = vars.deck_reverse
+	-- move other cards into neat stack on far left edge
+	for i = 0, #deck_reverse do
+		if i ~= 0 then deck_reverse[i].tx = 100 end
+	end
 	if vars.deck_draw == 3 then
-		local deck_reverse = vars.deck_reverse
-		-- move other cards into neat stack on far left edge
-		for i = 0, #deck_reverse do
-			if i ~= 0 then deck_reverse[i].tx = 100 end
-		end
 		-- making sure the X alignment is OK regardless of deck size
 		if #deck_reverse >= 3 then
 			deck_reverse[#deck_reverse - 1].tx = 125
@@ -1168,22 +1234,32 @@ function klondike:sort_3_card()
 		elseif #deck_reverse == 2 then
 			deck_reverse[#deck_reverse].tx = 125
 		end
+	elseif vars.deck_draw == 2 then
+		-- making sure the X alignment is OK regardless of deck size
+		if #deck_reverse >= 2 then
+			deck_reverse[#deck_reverse].tx = 125
+		end
 	end
 end
 
--- same as sort_3_card, but uses the live X values of the reverse deck, which snaps them into position instantly. used for re-initializing a saved game
-function klondike:sort_3_card_instant()
+-- same as sort_card, but uses the live X values of the reverse deck, which snaps them into position instantly. used for re-initializing a saved game
+function klondike:sort_card_instant()
+	local deck_reverse = vars.deck_reverse
+	-- move other cards into neat stack on far left edge
+	for i = 0, #deck_reverse do
+		if i ~= 0 then deck_reverse[i].x = 100 end
+	end
 	if vars.deck_draw == 3 then
-		local deck_reverse = vars.deck_reverse
-		-- move other cards into neat stack on far left edge
-		for i = 0, #deck_reverse do
-			if i ~= 0 then deck_reverse[i].x = 100 end
-		end
 		-- making sure the X alignment is OK regardless of deck size
 		if #deck_reverse >= 3 then
 			deck_reverse[#deck_reverse - 1].x = 125
 			deck_reverse[#deck_reverse].x = 150
 		elseif #deck_reverse == 2 then
+			deck_reverse[#deck_reverse].x = 125
+		end
+	elseif vars.deck_draw == 2 then
+		-- making sure the X alignment is OK regardless of deck size
+		if #deck_reverse >= 2 then
 			deck_reverse[#deck_reverse].x = 125
 		end
 	end
@@ -1269,6 +1345,8 @@ function klondike:first_level_move_banks(card, is_stack, selection_table, order)
 			if #vars.banks[i] > 0 then
 				local compare_card = vars.banks[i][#vars.banks[i]]
 				if (card.t == compare_card.t) and (compare_card.i + 1 == card.i) then
+					vars.timer_ticking = true
+
 					local existingstack = true
 					if #selection_table > 1 and selection_table[#selection_table - 1].tf ~= 1 then
 						existingstack = false
@@ -1279,7 +1357,7 @@ function klondike:first_level_move_banks(card, is_stack, selection_table, order)
 					local vegas_score_change = 5
 
 					-- score change if new card is revealed in tableau
-					if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and save.flip then
+					if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
 						vars.score += 5
 					end
 
@@ -1299,7 +1377,7 @@ function klondike:first_level_move_banks(card, is_stack, selection_table, order)
 
 					-- re-fit the table that the card came from
 					if #selection_table > 0 and selection_table ~= vars.deck_reverse then
-						if save.flip then
+						if vars.flip then
 							selection_table[#selection_table].tf = 1
 						end
 						for n = 1, #selection_table do
@@ -1313,11 +1391,13 @@ function klondike:first_level_move_banks(card, is_stack, selection_table, order)
 					save.total_moves_klondike += 1
 
 					self:extras_width()
-					self:sort_3_card()
+					self:sort_card()
 					self:check_win()
 					return true
 				end
 			elseif card.i == 1 then -- bank is empty and this card can start it
+				vars.timer_ticking = true
+
 				local existingstack = true
 				if #selection_table > 1 and selection_table[#selection_table - 1].tf ~= 1 then
 					existingstack = false
@@ -1328,7 +1408,7 @@ function klondike:first_level_move_banks(card, is_stack, selection_table, order)
 				local vegas_score_change = 5
 
 				-- score change if new card is revealed in tableau
-				if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and save.flip then
+				if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
 					vars.score += 5
 				end
 
@@ -1348,7 +1428,7 @@ function klondike:first_level_move_banks(card, is_stack, selection_table, order)
 
 				-- re-fit the table that the card came from
 				if #selection_table > 0 and selection_table ~= vars.deck_reverse then
-					if save.flip then
+					if vars.flip then
 						selection_table[#selection_table].tf = 1
 					end
 					for n = 1, #selection_table do
@@ -1362,7 +1442,7 @@ function klondike:first_level_move_banks(card, is_stack, selection_table, order)
 				save.total_moves_klondike += 1
 
 				self:extras_width()
-				self:sort_3_card()
+				self:sort_card()
 				self:check_win()
 				return true
 			end
@@ -1376,6 +1456,8 @@ function klondike:first_level_move_slots(card, is_stack, selection_table, order)
 		-- check validity against top card in stack
 		-- also allow if the slot is empty and the card is a king
 		if (#vars.slots[i] > 0 and self:check_stack_validity(card, vars.slots[i][#vars.slots[i]])) or (#vars.slots[i] == 0 and card.i == 13) then
+			vars.timer_ticking = true
+
 			-- calculate if there's an existing stack at the destination, for undo
 			local existingstack = true
 			if order ~= nil then
@@ -1388,7 +1470,7 @@ function klondike:first_level_move_slots(card, is_stack, selection_table, order)
 			if selection_table == vars.deck_reverse then
 				-- add score if card is coming in from deck
 				score_change = 5
-			elseif (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and save.flip then
+			elseif (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
 				-- add score if new card is revealed in tableau
 				vars.score += 5
 			end
@@ -1412,7 +1494,7 @@ function klondike:first_level_move_slots(card, is_stack, selection_table, order)
 
 			-- re-fit the table that the card came from
 			if #selection_table > 0 and selection_table ~= vars.deck_reverse then
-				if save.flip then
+				if vars.flip then
 					selection_table[#selection_table].tf = 1
 				end
 				for n = 1, #selection_table do
@@ -1431,7 +1513,7 @@ function klondike:first_level_move_slots(card, is_stack, selection_table, order)
 			save.total_moves_klondike += 1
 
 			self:extras_width()
-			self:sort_3_card()
+			self:sort_card()
 			return true
 		end
 	end
@@ -1494,12 +1576,12 @@ function klondike:undo()
 							if not transitioning and not vars.redealing then
 								vars.reversing_deck = false
 								vars.reversing_deck_undo = false
-								self:sort_3_card()
+								self:sort_card()
 								if vars.qfqadr then
 									if vars.handler ~= 'auto' and vars.handler ~= '' and vars.handler ~= 'animating' then
 										self:save_game()
 									end
-									scenemanager:transitionsceneback(title, 'klondike')
+									scenemanager:transitionsceneback(title)
 								end
 							end
 						end
@@ -1525,7 +1607,7 @@ function klondike:undo()
 				table.insert(deck, deck_reverse[#deck_reverse])
 				table.remove(deck_reverse, #deck_reverse)
 			end
-			self:sort_3_card()
+			self:sort_card()
 		elseif entry.type == 'move_card' then
 			randomizecardsfx(put1, put2, put3, put4, put5)
 
@@ -1594,7 +1676,7 @@ function klondike:undo()
 				end
 			end
 			if find(handler, 'deck_reverse') then
-				self:sort_3_card()
+				self:sort_card()
 			end
 		end
 		table.remove(vars.undo_history, #vars.undo_history)
@@ -1603,9 +1685,7 @@ function klondike:undo()
 	end
 end
 
--- TODO: this may be laggy on-device? check performance...!
 function klondike:auto(skip_tableau, timer_delay)
-	self:save_game() -- in case the player quits the game during the auto sequence, we can put them back just before it!
 	vars.handler = 'auto'
 
 	timer_delay = timer_delay or 100
@@ -1640,11 +1720,23 @@ function klondike:auto(skip_tableau, timer_delay)
 					vars.reversing_deck = true
 
 					if vars.deck_draw == 1 then
-						vars.score -= 100
-						if vars.score < 0 then vars.score = 0 end
+						if vars.score < 100 then
+							vars.score = 0
+						else
+							vars.score -= 100
+						end
+					elseif vars.deck_draw == 2 then
+						if vars.score < 50 then
+							vars.score = 0
+						else
+							vars.score -= 50
+						end
 					elseif vars.deck_draw == 3 then
-						vars.score -= 33
-						if vars.score < 0 then vars.score = 0 end
+						if vars.score < 20 then
+							vars.score = 0
+						else
+							vars.score -= 20
+						end
 					end
 
 					for i = 1, #deck_reverse do
@@ -1660,22 +1752,22 @@ function klondike:auto(skip_tableau, timer_delay)
 				elseif #deck > 0 then
 					randomizecardsfx(pick1, pick2, pick3, pick4, pick5)
 					local cards_flipped = 1
-					if vars.deck_draw == 3 then -- 3-draw game
-						cards_flipped = min(#deck, 3)
-						for i = 1, min(#deck, 3) do
+					if vars.deck_draw == 1 then -- 1-draw game
+						deck[#deck].tf = 1
+						deck[#deck].tx = 100
+						deck[#deck].ty = (15 - (#deck_reverse * 0.2))
+						table.insert(deck_reverse, deck[#deck])
+						table.remove(deck, #deck)
+					else -- 3-draw game
+						cards_flipped = min(#deck, vars.deck_draw)
+						for i = 1, min(#deck, vars.deck_draw) do
 							deck[#deck].tf = 1
 							deck[#deck].tx = 100
 							deck[#deck].ty = (15 - (#deck_reverse * 0.2))
 							table.insert(deck_reverse, deck[#deck])
 							table.remove(deck, #deck)
 						end
-						self:sort_3_card()
-					elseif vars.deck_draw == 1 then -- 1-draw game
-						deck[#deck].tf = 1
-						deck[#deck].tx = 100
-						deck[#deck].ty = (15 - (#deck_reverse * 0.2))
-						table.insert(deck_reverse, deck[#deck])
-						table.remove(deck, #deck)
+						self:sort_card()
 					end
 					if vars.deck_passes ~= 0 and #deck == 0 then
 						vars.deck_passes_left -= 1
@@ -1709,61 +1801,69 @@ end
 
 -- TODO: add waterfall on win
 function klondike:win()
-	-- awarding time-based score bonus
-	if vars.time >= 30 then
-		vars.score += floor(700,000 / vars.time)
-		self:extras_width()
-	end
+	if not vars.won then
+		vars.won = true
 
-	-- adjusting stats
-	if vars.score > save.score_klondike then
-		save.score_klondike = vars.score
-	end
-	save.games_won_klondike += 1
-	if vars.time < save.best_time_klondike or save.best_time_klondike == 0 then
-		save.best_time_klondike = vars.time
-	end
-	if vars.moves < save.lowest_moves_klondike or save.lowest_moves_klondike == 0 then
-		save.lowest_moves_klondike = vars.moves
-	end
-	if (vars.deck_passes - vars.deck_passes_left) < save.least_deck_passes_klondike or save.least_deck_passes_klondike == 0 then
-		save.least_deck_passes_klondike = (vars.deck_passes - vars.deck_passes_left)
-	end
+		-- awarding time-based score bonus
+		if vars.time >= 30 then
+			vars.score += floor(700,000 / vars.time)
+			self:extras_width()
+		end
 
-	if catalog then
-		queued_score = vars.score
-		queued_moves = vars.moves
-		pd.scoreboards.addScore('klondikedailyscore', queued_score, function()
-			pd.scoreboards.addScore('klondikescore', queued_score, function()
-				pd.scoreboards.addScore('klondikelowestmoves', queued_moves)
+		-- adjusting stats
+		if vars.score > save.score_klondike then
+			save.score_klondike = vars.score
+		end
+		save.games_won_klondike += 1
+		if vars.time < save.best_time_klondike or save.best_time_klondike == 0 then
+			save.best_time_klondike = vars.time
+		end
+		if vars.moves < save.lowest_moves_klondike or save.lowest_moves_klondike == 0 then
+			save.lowest_moves_klondike = vars.moves
+		end
+		if (vars.deck_passes - vars.deck_passes_left) < save.least_deck_passes_klondike or save.least_deck_passes_klondike == 0 then
+			save.least_deck_passes_klondike = (vars.deck_passes - vars.deck_passes_left)
+		end
+
+		if catalog and save.global then
+			queued_score = vars.score
+			queued_moves = vars.moves
+			queued_time = floor(vars.time)
+			pd.scoreboards.addScore('klondikedailyscore', queued_score, function()
+				pd.scoreboards.addScore('klondikescore', queued_score, function()
+					pd.scoreboards.addScore('klondikebesttime', queued_time, function()
+						pd.scoreboards.addScore('klondikelowestmoves', queued_moves)
+					end)
+				end)
+			end)
+		end
+
+		vars.handler = ''
+		save.snapshot = nil
+		vars.cursor.ty = 240
+		afterdelay('windelay', 500, function()
+			set_music_level(3)
+			set_music_volume(0.25)
+			playsound(win)
+			afterdelay('unduck_volume', 2300, function()
+				if vars.handler == 'box_complete' then
+					set_music_volume(1, 700)
+				end
+			end)
+			vars.handler = 'box_complete'
+			vars.box_selection = 1
+			resettimer('box', 150, value('box'), 0, 'outSine', function()
+				vars.box_moving = false
 			end)
 		end)
 	end
-
-	vars.handler = ''
-	save.snapshot = nil
-	vars.cursor.ty = 240
-	afterdelay('windelay', 500, function()
-		set_music_level(3)
-		set_music_volume(0.25)
-		playsound(win)
-		afterdelay('unduck_volume', 2300, function()
-			if vars.handler == 'box_complete' then
-				set_music_volume(1, 700)
-			end
-		end)
-		vars.handler = 'box_complete'
-		vars.box_selection = 1
-		resettimer('box', 150, value('box'), 0, 'outSine', function()
-			vars.box_moving = false
-		end)
-	end)
 end
 
 function klondike:redeal(same, won)
 	won = won or false
 	set_music_level(1)
 
+	vars.handler = ''
 	vars.redealing = true
 	save.snapshot = nil
 
@@ -1834,15 +1934,15 @@ function klondike:draw_card(card)
 	local x = (card.x // 2) * 2
 	local y = (card.y // 2) * 2
 	if f == 0 then
-		drawimage(assets['card_back'], x - 20, y)
+		drawimage(card_images['card_back'], x - 20, y)
 	elseif f == 1 then
-		drawimage(assets['card_backflip' .. f], x - 16, y)
+		drawimage(card_images['card_backflip' .. f], x - 16, y)
 	elseif f == 2 then
-		drawimage(assets['card_backflip' .. f], x - 12, y)
+		drawimage(card_images['card_backflip' .. f], x - 12, y)
 	elseif f == 3 then
-		drawimage(assets['card_backflip' .. f], x - 8, y)
+		drawimage(card_images['card_backflip' .. f], x - 8, y)
 	elseif f == 4 then
-		drawimage(assets['card_backflip' .. f], x - 4, y)
+		drawimage(card_images['card_backflip' .. f], x - 4, y)
 	elseif f == 6 then
 		drawimage(card_images['card_' .. card.t .. card.i .. 'flip' .. f], x - 4, y)
 	elseif f == 7 then
@@ -1901,7 +2001,7 @@ function klondike:keypressed(button)
 			elseif vars.box_selection == 3 then
 				vars.box_moving = true
 				resettimer('box', 150, value('box'), 1, 'inSine', function()
-					scenemanager:transitionsceneback(title, 'klondike')
+					scenemanager:transitionsceneback(title)
 				end)
 			end
 		end
@@ -1929,6 +2029,7 @@ function klondike:keypressed(button)
 				timerendedcallback('box')
 				set_music_level(4)
 				resettimer('box', 150, value('box'), 1, 'inSine')
+				self:save_game() -- in case the player quits the game during the auto sequence, we can put them back just before it!
 				self:auto()
 			elseif vars.box_selection == 2 then
 				timerendedcallback('box')
@@ -1985,14 +2086,14 @@ function klondike:keypressed(button)
 			vars.box_moving = true
 			resettimer('box', 150, value('box'), 1, 'inSine')
 		end
-	elseif vars.handler ~= '' and vars.handler ~= 'auto' then
+	elseif vars.handler ~= '' and vars.handler ~= 'auto' and vars.handler ~= 'animating' then
 		if button == 'up' then
 			local bonk = true
 			if vars.selection == 'slot1' then
 				vars.selection = 'deck'
 				bonk = false
 			elseif vars.selection == 'slot2' then
-				if vars.deck_draw == 1 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
+				if vars.deck_draw == 1 or vars.deck_draw == 2 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
 					vars.selection = 'deck_reverse'
 				elseif vars.deck_draw == 3 then
 					if #vars.deck_reverse >= 3 then
@@ -2007,7 +2108,7 @@ function klondike:keypressed(button)
 				end
 				bonk = false
 			elseif vars.selection == 'slot3' then
-				if vars.deck_draw == 1 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
+				if vars.deck_draw == 1 or vars.deck_draw == 2 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
 					if vars.left then
 						vars.selection = 'deck_reverse'
 					else
@@ -2049,7 +2150,7 @@ function klondike:keypressed(button)
 				vars.selection = 'slot1'
 				bonk = false
 			elseif vars.selection == 'deck_reverse' then
-				if vars.deck_draw == 1 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
+				if vars.deck_draw == 1 or vars.deck_draw == 2 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
 					vars.selection = 'slot2'
 				elseif vars.deck_draw == 3 then
 					if #vars.deck_reverse >= 3 then
@@ -2216,6 +2317,14 @@ function klondike:keypressed(button)
 							score_change = 100
 							vars.score -= 100
 						end
+					elseif vars.deck_draw == 2 then
+						if vars.score < 50 then
+							score_change = vars.score
+							vars.score = 0
+						else
+							score_change = 50
+							vars.score -= 50
+						end
 					elseif vars.deck_draw == 3 then
 						if vars.score < 20 then
 							score_change = vars.score
@@ -2241,7 +2350,7 @@ function klondike:keypressed(button)
 											if vars.handler ~= 'auto' and vars.handler ~= '' and vars.handler ~= 'animating' then
 												self:save_game()
 											end
-											scenemanager:transitionsceneback(title, 'klondike')
+											scenemanager:transitionsceneback(title)
 										end
 									end
 								end
@@ -2254,22 +2363,22 @@ function klondike:keypressed(button)
 				elseif #deck > 0 then
 					randomizecardsfx(pick1, pick2, pick3, pick4, pick5)
 					local cards_flipped = 1
-					if vars.deck_draw == 3 then -- 3-draw game
-						cards_flipped = min(#deck, 3)
-						for i = 1, min(#deck, 3) do
+					if vars.deck_draw == 1 then -- 1-draw game
+						deck[#deck].tf = 1
+						deck[#deck].tx = 100
+						deck[#deck].ty = (15 - (#deck_reverse * 0.2))
+						table.insert(deck_reverse, deck[#deck])
+						table.remove(deck, #deck)
+					else -- 3-draw game
+						cards_flipped = min(#deck, vars.deck_draw)
+						for i = 1, min(#deck, vars.deck_draw) do
 							deck[#deck].tf = 1
 							deck[#deck].tx = 100
 							deck[#deck].ty = (15 - (#deck_reverse * 0.2))
 							table.insert(deck_reverse, deck[#deck])
 							table.remove(deck, #deck)
 						end
-						self:sort_3_card()
-					elseif vars.deck_draw == 1 then -- 1-draw game
-						deck[#deck].tf = 1
-						deck[#deck].tx = 100
-						deck[#deck].ty = (15 - (#deck_reverse * 0.2))
-						table.insert(deck_reverse, deck[#deck])
-						table.remove(deck, #deck)
+						self:sort_card()
 					end
 					if vars.deck_passes ~= 0 and #deck == 0 then
 						vars.deck_passes_left -= 1
