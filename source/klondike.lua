@@ -243,7 +243,7 @@ function klondike:initialize(args)
 			local deck = {} -- for initial shuffle
 			local new_deal = false
 
-			if save.klondike_possible then
+			if save.klondike_shuffle == 1 then -- "easy" solve
 				-- adding cards into final banks
 				for i = 1, 13 do
 					if vars.deck[1] == nil then
@@ -299,7 +299,7 @@ function klondike:initialize(args)
 					-- shuffling the deck
 					vars.deck = deepcopy(deck)
 				end
-			else
+			elseif save.klondike_shuffle == 0 then -- random deck
 				for i = 1, 13 do
 					-- add cards to deck, starting at position for deck drop anim during initial shuffle
 					-- only adding if the deck isn't already positioned, though
@@ -1098,7 +1098,7 @@ function klondike:pick_card(crank)
 		end
 	elseif #hand > 0 and vars.selection ~= vars.handler then -- prevent king-starting slots from being put back immediately on one bonus press
 		-- We're dropping the entire stack in a new place
-		if find(vars.selection, 'bank') then
+		if find(vars.selection, 'bank') and #hand == 1 then
 			if #selection_table == 0 then
 				if hand[#hand].i == 1 then
 					self:put_card_down(selection_table)
@@ -1340,112 +1340,185 @@ end
 function klondike:first_level_move_banks(card, is_stack, selection_table, order)
 	-- if the card is a stack of multiple, don't attempt to put it in a bank.
 	if (not is_stack) or (order == #selection_table) then
-		-- banks
-		for i = 1, 4 do
-			if #vars.banks[i] > 0 then
-				local compare_card = vars.banks[i][#vars.banks[i]]
-				if (card.t == compare_card.t) and (compare_card.i + 1 == card.i) then
-					vars.timer_ticking = true
+		local move_card_into = 0
 
-					local existingstack = true
-					if #selection_table > 1 and selection_table[#selection_table - 1].tf ~= 1 then
-						existingstack = false
-					end
-
-					-- score change for move to banks
-					local score_change = 10
-					local vegas_score_change = 5
-
-					-- score change if new card is revealed in tableau
-					if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
-						vars.score += 5
-					end
-
-					vars.score += score_change
-					vars.vegas_score += vegas_score_change
-
-					-- add undo step
-					table.insert(vars.undo_history, {type = 'move_card', whereitisnow = vars.banks[i], itsposition = #vars.banks[i] + 1, whereitshouldgo = selection_table, whereitisnow_existingstack = existingstack, handler = self:get_handler_from_table(selection_table), score_change = score_change, vegas_score_change = vegas_score_change})
-					-- truncate undo table if it's above the undo limit
-					if vars.undo_limit > 0 and #vars.undo_history > vars.undo_limit then table.remove(vars.undo_history, 1) end
-
-					-- move card
-					selection_table[#selection_table].tx = 150 + (i * 50)
-					selection_table[#selection_table].ty = 15 - (#vars.banks[i] * 0.2)
-					table.insert(vars.banks[i], card)
-					table.remove(selection_table, #selection_table)
-
-					-- re-fit the table that the card came from
-					if #selection_table > 0 and selection_table ~= vars.deck_reverse then
-						if vars.flip then
-							selection_table[#selection_table].tf = 1
-						end
-						for n = 1, #selection_table do
-							selection_table[n].ty = 80 + ((n - 1) * ((save.control_bar and 75 or 100) / #selection_table))
-						end
-					end
-
-					randomizecardsfx(put1, put2, put3, put4, put5)
-
-					vars.moves += 1
-					save.total_moves_klondike += 1
-
-					self:extras_width()
-					self:sort_card()
-					self:check_win()
-					return true
-				end
-			elseif card.i == 1 then -- bank is empty and this card can start it
-				vars.timer_ticking = true
-
-				local existingstack = true
-				if #selection_table > 1 and selection_table[#selection_table - 1].tf ~= 1 then
-					existingstack = false
-				end
-
-				-- score change for move to banks
-				local score_change = 10
-				local vegas_score_change = 5
-
-				-- score change if new card is revealed in tableau
-				if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
-					vars.score += 5
-				end
-
-				vars.score += score_change
-				vars.vegas_score += vegas_score_change
-
-				-- add undo step
-				table.insert(vars.undo_history, {type = 'move_card', whereitisnow = vars.banks[i], itsposition = #vars.banks[i] + 1, whereitshouldgo = selection_table, whereitisnow_existingstack = existingstack, handler = self:get_handler_from_table(selection_table), score_change = score_change, vegas_score_change = vegas_score_change})
-				-- truncate undo table if it's above the undo limit
-				if vars.undo_limit > 0 and #vars.undo_history > vars.undo_limit then table.remove(vars.undo_history, 1) end
-
-				-- move card
-				selection_table[#selection_table].tx = 150 + (i * 50)
-				selection_table[#selection_table].ty = 15 - (#vars.banks[i] * 0.2)
-				table.insert(vars.banks[i], card)
-				table.remove(selection_table, #selection_table)
-
-				-- re-fit the table that the card came from
-				if #selection_table > 0 and selection_table ~= vars.deck_reverse then
-					if vars.flip then
-						selection_table[#selection_table].tf = 1
-					end
-					for n = 1, #selection_table do
-						selection_table[n].ty = 80 + ((n - 1) * ((save.control_bar and 75 or 100) / #selection_table))
+		-- if card is not an ace, check to see if it can fit into any of the existing tables
+		if card.i > 1 then
+			for i = 1, 4 do
+				if #vars.banks[i] > 0 then
+					local compare_card = vars.banks[i][#vars.banks[i]]
+					if (card.t == compare_card.t) and (compare_card.i + 1 == card.i) then
+						move_card_into = i
+						break
 					end
 				end
-
-				randomizecardsfx(put1, put2, put3, put4, put5)
-
-				vars.moves += 1
-				save.total_moves_klondike += 1
-
-				self:extras_width()
-				self:sort_card()
-				self:check_win()
-				return true
 			end
+		elseif card.i == 1 then
+			-- if card is an ace, see if there's a nice empty slot for it to go into, based on the user's setting.
+			if save.klondike_ace_order == 0 then -- no order
+				-- find the leftmost empty bank, and shove it in there
+				for i = 1, 4 do
+					if #vars.banks[i] == 0 then
+						move_card_into = i
+						break
+					end
+				end
+			else -- we should sort the card somehow
+				-- getting this card's suit
+				local card_suit
+				local suit = card.t
+				if suit == 'hearts' or suit == 'diamonds' then
+					card_suit = 'red'
+				elseif suit == 'clubs' or suit == 'spades' then
+					card_suit = 'black'
+				end
+
+				-- getting info on what's already in the banks
+				local banks_filled = 0
+				local bank_colors = {'none', 'none', 'none', 'none'}
+
+				for i = 1, 4 do
+					if #vars.banks[i] > 0 then
+						banks_filled += 1
+						local suit = vars.banks[i][1].t
+						if suit == 'hearts' or suit == 'diamonds' then
+							bank_colors[i] = 'red'
+						elseif suit == 'clubs' or suit == 'spades' then
+							bank_colors[i] = 'black'
+						end
+					end
+				end
+
+				if banks_filled == 0 then
+					-- nothing in the banks at all, just move this card into the leftmost slot
+					move_card_into = 1
+				elseif banks_filled == 1 or banks_filled == 2 then
+					-- compare with the card in the banks already
+					for i = 1, 4 do
+						if save.klondike_ace_order == 1 then -- match suits (RRBB; BBRR)
+							if bank_colors[i] == card_suit then
+								-- if the card is the same color, attempt to place this card next to it (without bridging the center).
+								if i == 1 and bank_colors[2] == 'none' then
+									move_card_into = 2
+								elseif i == 2 and bank_colors[1] == 'none' then
+									move_card_into = 1
+								elseif i == 3 and bank_colors[4] == 'none' then
+									move_card_into = 4
+								elseif i == 4 and bank_colors[3] == 'none' then
+									move_card_into = 3
+								end
+							elseif bank_colors[i] == ((card_suit == 'red' and 'black') or 'red') then
+								-- if the card is an alternating color, attempt to place this card on the opposite side of the center.
+								if i == 1 or i == 2 then
+									for n = 3, 4 do
+										if bank_colors[n] == 'none' then
+											move_card_into = n
+											break
+										end
+									end
+								elseif i == 3 or i == 4 then
+									for n = 1, 2 do
+										if bank_colors[n] == 'none' then
+											move_card_into = n
+											break
+										end
+									end
+								end
+							end
+						elseif save.klondike_ace_order == 2 then -- alternate suits (RBRB; BRBR)
+							if bank_colors[i] == ((card_suit == 'red' and 'black') or 'red') then
+								-- if the card is an alternating color, place this card one space away from it.
+								if (i - 1 > 0) and (bank_colors[i - 1] == 'none') then
+									move_card_into = i - 1
+									break
+								elseif (i + 1 < 5) and (bank_colors[i + 1] == 'none') then
+									move_card_into = i + 1
+									break
+								end
+							elseif bank_colors[i] == card_suit then
+								-- if this card is the same color, place this card two spaces away from it.
+								if (i - 2 > 0) and (bank_colors[i - 2] == 'none') then
+									move_card_into = i - 2
+									break
+								elseif (i + 2 < 5) and (bank_colors[i + 2] == 'none') then
+									move_card_into = i + 2
+									break
+								end
+							end
+						end
+					end
+
+					-- if it didn't find an eligible match somehow (such as a bunk card state), fall back to default behavior.
+					if move_card_into == 0 then
+						for i = 1, 4 do
+							if bank_colors[i] == 'none' then
+								move_card_into = i
+								break
+							end
+						end
+					end
+				elseif banks_filled == 3 then
+					-- move this card into the only remaining bank.
+					for i = 1, 4 do
+						if bank_colors[i] == 'none' then
+							move_card_into = i
+							break
+						end
+					end
+				end
+			end
+		end
+
+		if move_card_into > 0 then
+			vars.timer_ticking = true
+
+			local existingstack = true
+			if #selection_table > 1 and selection_table[#selection_table - 1].tf ~= 1 then
+				existingstack = false
+			end
+
+			-- score change for move to banks
+			local score_change = 10
+			local vegas_score_change = 5
+
+			-- score change if new card is revealed in tableau
+			if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
+				vars.score += 5
+			end
+
+			vars.score += score_change
+			vars.vegas_score += vegas_score_change
+
+			-- add undo step
+			table.insert(vars.undo_history, {type = 'move_card', whereitisnow = vars.banks[move_card_into], itsposition = #vars.banks[move_card_into] + 1, whereitshouldgo = selection_table, whereitisnow_existingstack = existingstack, handler = self:get_handler_from_table(selection_table), score_change = score_change, vegas_score_change = vegas_score_change})
+			-- truncate undo table if it's above the undo limit
+			if vars.undo_limit > 0 and #vars.undo_history > vars.undo_limit then table.remove(vars.undo_history, 1) end
+
+			-- move card
+			selection_table[#selection_table].tx = 150 + (move_card_into * 50)
+			selection_table[#selection_table].ty = 15 - (#vars.banks[move_card_into] * 0.2)
+			table.insert(vars.banks[move_card_into], card)
+			table.remove(selection_table, #selection_table)
+
+			-- re-fit the table that the card came from
+			if #selection_table > 0 and selection_table ~= vars.deck_reverse then
+				if vars.flip then
+					selection_table[#selection_table].tf = 1
+				end
+				for i = 1, #selection_table do
+					selection_table[i].ty = 80 + ((i - 1) * ((save.control_bar and 75 or 100) / #selection_table))
+				end
+			end
+
+			randomizecardsfx(put1, put2, put3, put4, put5)
+
+			vars.moves += 1
+			save.total_moves_klondike += 1
+
+			self:extras_width()
+			self:sort_card()
+			self:check_win()
+			return true
 		end
 	end
 	return false
@@ -1685,6 +1758,7 @@ function klondike:undo()
 	end
 end
 
+-- TODO: implement catch for if game gets stuck while doing auto-complete (2- or 3-draw).
 function klondike:auto(skip_tableau, timer_delay)
 	vars.handler = 'auto'
 
@@ -1829,13 +1903,10 @@ function klondike:win()
 			queued_score = vars.score
 			queued_moves = vars.moves
 			queued_time = floor(vars.time)
-			pd.scoreboards.addScore('klondikedailyscore', queued_score, function()
-				pd.scoreboards.addScore('klondikescore', queued_score, function()
-					pd.scoreboards.addScore('klondikebesttime', queued_time, function()
-						pd.scoreboards.addScore('klondikelowestmoves', queued_moves)
-					end)
-				end)
-			end)
+			pd.scoreboards.addScore('klondikedailyscore', queued_score)
+			pd.scoreboards.addScore('klondikescore', queued_score)
+			pd.scoreboards.addScore('klondikebesttime', queued_time)
+			pd.scoreboards.addScore('klondikelowestmoves', queued_moves)
 		end
 
 		vars.handler = ''
@@ -2088,10 +2159,10 @@ function klondike:keypressed(button)
 		end
 	elseif vars.handler ~= '' and vars.handler ~= 'auto' and vars.handler ~= 'animating' then
 		if button == 'up' then
-			local bonk = true
+			local should_bonk = true
 			if vars.selection == 'slot1' then
 				vars.selection = 'deck'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot2' then
 				if vars.deck_draw == 1 or vars.deck_draw == 2 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
 					vars.selection = 'deck_reverse'
@@ -2106,7 +2177,7 @@ function klondike:keypressed(button)
 						vars.selection = 'deck_reverse'
 					end
 				end
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot3' then
 				if vars.deck_draw == 1 or vars.deck_draw == 2 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
 					if vars.left then
@@ -2125,30 +2196,30 @@ function klondike:keypressed(button)
 						end
 					end
 				end
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot4' then
 				vars.selection = 'bank1'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot5' then
 				vars.selection = 'bank2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot6' then
 				vars.selection = 'bank3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot7' then
 				vars.selection = 'bank4'
-				bonk = false
+				should_bonk = false
 			end
-			if bonk then
+			if should_bonk then
 				playsound(doink)
 			else
 				playsound(move)
 			end
 		elseif button == 'down' then
-			local bonk = true
+			local should_bonk = true
 			if vars.selection == 'deck' then
 				vars.selection = 'slot1'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'deck_reverse' then
 				if vars.deck_draw == 1 or vars.deck_draw == 2 or (vars.deck_draw == 3 and #vars.deck_reverse < 2) then
 					vars.selection = 'slot2'
@@ -2163,27 +2234,27 @@ function klondike:keypressed(button)
 						end
 					end
 				end
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank1' then
 				vars.selection = 'slot4'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank2' then
 				vars.selection = 'slot5'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank3' then
 				vars.selection = 'slot6'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank4' then
 				vars.selection = 'slot7'
-				bonk = false
+				should_bonk = false
 			end
-			if bonk then
+			if should_bonk then
 				playsound(doink)
 			else
 				playsound(move)
 			end
 		elseif button == 'left' then
-			local bonk = true
+			local should_bonk = true
 			vars.left = true
 			if vars.selection == 'deck' and save.loop then
 				vars.cursor2.x = vars.cursor.x
@@ -2192,22 +2263,22 @@ function klondike:keypressed(button)
 				vars.selection = 'bank4'
 				vars.cursor2.tx = -40
 				vars.cursor2.ty = vars.cursor.ty
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'deck_reverse' then
 				vars.selection = 'deck'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank1' then
 				vars.selection = 'deck_reverse'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank2' then
 				vars.selection = 'bank1'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank3' then
 				vars.selection = 'bank2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank4' then
 				vars.selection = 'bank3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot1' and save.loop then
 				vars.cursor2.x = vars.cursor.x
 				vars.cursor2.y = vars.cursor.y
@@ -2215,49 +2286,49 @@ function klondike:keypressed(button)
 				vars.selection = 'slot7'
 				vars.cursor2.tx = -40
 				vars.cursor2.ty = vars.cursor.ty
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot2' then
 				vars.selection = 'slot1'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot3' then
 				vars.selection = 'slot2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot4' then
 				vars.selection = 'slot3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot5' then
 				vars.selection = 'slot4'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot6' then
 				vars.selection = 'slot5'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot7' then
 				vars.selection = 'slot6'
-				bonk = false
+				should_bonk = false
 			end
-			if bonk then
+			if should_bonk then
 				playsound(doink)
 			else
 				playsound(move)
 			end
 		elseif button == 'right' then
-			local bonk = true
+			local should_bonk = true
 			vars.left = false
 			if vars.selection == 'deck' then
 				vars.selection = 'deck_reverse'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'deck_reverse' then
 				vars.selection = 'bank1'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank1' then
 				vars.selection = 'bank2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank2' then
 				vars.selection = 'bank3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank3' then
 				vars.selection = 'bank4'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank4' and save.loop then
 				vars.cursor2.x = vars.cursor.x
 				vars.cursor2.y = vars.cursor.y
@@ -2265,25 +2336,25 @@ function klondike:keypressed(button)
 				vars.selection = 'deck'
 				vars.cursor2.tx = 440
 				vars.cursor2.ty = vars.cursor.ty
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot1' then
 				vars.selection = 'slot2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot2' then
 				vars.selection = 'slot3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot3' then
 				vars.selection = 'slot4'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot4' then
 				vars.selection = 'slot5'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot5' then
 				vars.selection = 'slot6'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot6' then
 				vars.selection = 'slot7'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot7' and save.loop then
 				vars.cursor2.x = vars.cursor.x
 				vars.cursor2.y = vars.cursor.y
@@ -2291,9 +2362,9 @@ function klondike:keypressed(button)
 				vars.selection = 'slot1'
 				vars.cursor2.tx = 440
 				vars.cursor2.ty = vars.cursor.ty
-				bonk = false
+				should_bonk = false
 			end
-			if bonk then
+			if should_bonk then
 				playsound(doink)
 			else
 				playsound(move)
@@ -2360,6 +2431,9 @@ function klondike:keypressed(button)
 					table.insert(vars.undo_history, {type = 'reverse_deck', score_change = score_change})
 					-- truncate undo table if it's above the undo limit
 					if vars.undo_limit > 0 and #vars.undo_history > vars.undo_limit then table.remove(vars.undo_history, 1) end
+					vars.moves += 1
+					save.total_moves_klondike += 1
+					self:extras_width()
 				elseif #deck > 0 then
 					randomizecardsfx(pick1, pick2, pick3, pick4, pick5)
 					local cards_flipped = 1
@@ -2388,11 +2462,12 @@ function klondike:keypressed(button)
 					table.insert(vars.undo_history, {type = 'deck', cards_flipped = cards_flipped})
 					-- truncate undo table if it's above the undo limit
 					if vars.undo_limit > 0 and #vars.undo_history > vars.undo_limit then table.remove(vars.undo_history, 1) end
+					vars.moves += 1
+					save.total_moves_klondike += 1
+					self:extras_width()
+				else
+					playsound(doink)
 				end
-				vars.moves += 1
-				save.total_moves_klondike += 1
-
-				self:extras_width()
 			elseif vars.selection ~= 'deck' then
 				self:pick_card()
 			end

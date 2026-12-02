@@ -759,11 +759,9 @@ function pickup:win()
 		if catalog and save.global then
 			queued_score = vars.score
 			queued_time = floor(vars.time)
-			pd.scoreboards.addScore('pickupdailyscore', queued_score, function()
-				pd.scoreboards.addScore('pickupscore', queued_score, function()
-					pd.scoreboards.addScore('pickupbesttime', queued_time)
-				end)
-			end)
+			pd.scoreboards.addScore('pickupdailyscore', queued_score)
+			pd.scoreboards.addScore('pickupscore', queued_score)
+			pd.scoreboards.addScore('pickupbesttime', queued_time)
 		end
 
 		vars.handler = ''

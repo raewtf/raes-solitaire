@@ -279,7 +279,6 @@ function highscores:keypressed(button)
 				vars.category_offset = 5
 			else
 				vars.category_offset = -10
-				vars.selection = 1
 				playsound(bonk)
 				if vars.results[vars.categories[vars.category_selection] .. '_result'].scores == nil then
 					self:refresh()
@@ -293,7 +292,6 @@ function highscores:keypressed(button)
 				vars.category_offset = -5
 			else
 				vars.category_offset = 10
-				vars.selection = 1
 				playsound(bonk)
 				if vars.results[vars.categories[vars.category_selection] .. '_result'].scores == nil then
 					self:refresh()

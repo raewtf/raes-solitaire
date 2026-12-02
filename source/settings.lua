@@ -47,13 +47,14 @@ function settings:init(...)
 					-- klondike rules
 					save.klondike_deck_draw = 1
 					save.klondike_scoring = 'standard'
-					save.klondike_possible = false
+					save.klondike_shuffle = 0
 					save.klondike_deck_passes = 0
 					save.klondike_stack_anywhere = false
 					save.klondike_auto = 1
 					save.klondike_prompt_on_no_moves = true
 					save.klondike_flip = true
 					save.klondike_crank = 1
+					save.klondike_ace_order = 0
 				elseif vars.categories[vars.category_selection] == 'spiderette_rules' then
 					save.spiderette_scoring = 'standard'
 					save.spiderette_will_o_the_wisp = false
@@ -61,6 +62,7 @@ function settings:init(...)
 					save.spiderette_prompt_on_no_moves = true
 					save.spiderette_crank = 1
 					save.spiderette_flip = true
+					save.spiderette_ace_order = 0
 				elseif vars.categories[vars.category_selection] == 'yukon_rules' then
 					save.yukon_scoring = 'standard'
 					save.yukon_stack_anywhere = false
@@ -69,6 +71,7 @@ function settings:init(...)
 					save.yukon_crank = 1
 					save.yukon_stacking = 'yukon'
 					save.yukon_alaska = 1
+					save.yukon_ace_order = 0
 				end
 			end)
 			menu:addMenuItem(text('slide_back'), function()
@@ -124,25 +127,26 @@ function settings:initialize(args)
 			'shoulddo24hour',
 			'invert',
 		},
+		-- TODO: unhide prompt_on_no_moveses
 		klondike_rules_selections = {
 			'klondike_scoring',
 			'klondike_deck_draw',
 			'klondike_deck_passes',
-			'klondike_possible',
+			'klondike_shuffle',
 			'klondike_stack_anywhere',
 			'klondike_auto',
-			-- TODO: re-enable this later
 			-- 'klondike_prompt_on_no_moves',
 			'klondike_crank',
+			'klondike_ace_order',
 			'klondike_flip',
 		},
 		spiderette_rules_selections = {
 			'spiderette_scoring',
 			'spiderette_suits',
 			'spiderette_will_o_the_wisp',
-			-- TODO: re-enable this too
 			-- 'spiderette_prompt_on_no_moves',
 			'spiderette_crank',
+			'spiderette_ace_order',
 			'spiderette_flip',
 		},
 		yukon_rules_selections = {
@@ -150,9 +154,9 @@ function settings:initialize(args)
 			'yukon_stacking',
 			'yukon_alaska',
 			'yukon_stack_anywhere',
-			-- TODO: this as well
 			-- 'yukon_prompt_on_no_moves',
 			'yukon_crank',
+			'yukon_ace_order',
 			'yukon_flip',
 		},
 		card_fronts = {
@@ -167,6 +171,7 @@ function settings:initialize(args)
 			'reelistic',
 			'bedbeard',
 			'void',
+			'folded',
 		},
 		card_backs = {
 			'antennae',
@@ -199,6 +204,7 @@ function settings:initialize(args)
 			'groove',
 			'void',
 			'void_alt',
+			'folded',
 		},
 		cursors = {
 			'cartoon',
@@ -405,7 +411,7 @@ function settings:draw()
 			controls = text('control_pleasewait')
 		else
 			controls = text('control_category') .. text('control_move_vert')
-			if (cat == 'gameplay' and not (cat_sel == 'crank_direction' or cat_sel == 'shoulddo24hour')) or (cat_sel == 'klondike_prompt_on_no_moves' or cat_sel == 'spiderette_prompt_on_no_moves' or cat_sel == 'klondike_flip' or cat_sel == 'spiderette_flip' or cat_sel == 'yukon_prompt_on_no_moves' or cat_sel == 'yukon_flip') then
+			if (cat == 'gameplay' and not (cat_sel == 'crank_direction' or cat_sel == 'shoulddo24hour')) or (cat_sel == 'control_bar' or cat_sel == 'klondike_prompt_on_no_moves' or cat_sel == 'spiderette_prompt_on_no_moves' or cat_sel == 'klondike_flip' or cat_sel == 'spiderette_flip' or cat_sel == 'yukon_prompt_on_no_moves' or cat_sel == 'yukon_flip') then
 				controls = controls .. text('control_toggle')
 			else
 				controls = controls .. text('control_change')
@@ -496,7 +502,7 @@ function settings:render_cards(custom_front, custom_back, use_same_front)
 end
 
 function settings:status(item)
-	if item == 'klondike_deck_draw' or item == 'klondike_possible' or item == 'klondike_stack_anywhere' or item == 'klondike_deck_passes' or item == 'klondike_auto' or item == 'klondike_crank' or item == 'cursor' or item == 'crank_direction' or item == 'shoulddo24hour' or item == 'undo_limit' or item == 'klondike_scoring' or item == 'spiderette_will_o_the_wisp' or item == 'spiderette_suits' or item == 'spiderette_crank' or item == 'yukon_stack_anywhere' or item == 'yukon_crank' or item == 'yukon_scoring' or item == 'yukon_stacking' or item == 'spiderette_scoring' or item == 'yukon_alaska' or item == 'invert' then
+	if item == 'klondike_deck_draw' or item == 'klondike_shuffle' or item == 'klondike_stack_anywhere' or item == 'klondike_deck_passes' or item == 'klondike_auto' or item == 'klondike_crank' or item == 'cursor' or item == 'crank_direction' or item == 'shoulddo24hour' or item == 'undo_limit' or item == 'klondike_scoring' or item == 'spiderette_will_o_the_wisp' or item == 'spiderette_crank' or item == 'yukon_stack_anywhere' or item == 'yukon_crank' or item == 'yukon_scoring' or item == 'yukon_stacking' or item == 'spiderette_scoring' or item == 'yukon_alaska' or item == 'invert' or item == 'klondike_ace_order' or item == 'spiderette_ace_order' or item == 'yukon_ace_order' then
 		return text('settings_' .. item .. '_' .. tostring(save[item]))
 	elseif item == 'card_front' then
 		if save.custom_card_front then
@@ -518,7 +524,7 @@ function settings:status(item)
 		else
 			return text('settings_' .. item .. '_' .. tostring(save[item]))
 		end
-	elseif item == 'backdrop' or item == 'card_guide' then
+	elseif item == 'backdrop' or item == 'card_guide' or item == 'spiderette_suits' then
 		return tostring(save[item])
 	elseif item == 'anim_speed' then
 		if save.anim_speed == 0 then
@@ -656,8 +662,12 @@ function settings:keypressed(button)
 				elseif save.undo_limit == 500 then
 					save.undo_limit = 0
 				end
-			elseif cat_sel == 'klondike_possible' then
-				save.klondike_possible = not save.klondike_possible
+			elseif cat_sel == 'klondike_shuffle' then
+				save.klondike_shuffle += 1
+				-- TODO: change this 1 to 2
+				if save.klondike_shuffle > 1 then
+					save.klondike_shuffle = 0
+				end
 			elseif cat_sel == 'klondike_prompt_on_no_moves' then
 				save.klondike_prompt_on_no_moves = not save.klondike_prompt_on_no_moves
 			elseif cat_sel == 'klondike_auto' then
@@ -692,6 +702,11 @@ function settings:keypressed(button)
 				elseif save.klondike_deck_passes == 50 then
 					save.klondike_deck_passes = 0
 				end
+			elseif cat_sel == 'klondike_ace_order' then
+				save.klondike_ace_order += 1
+				if save.klondike_ace_order > 2 then
+					save.klondike_ace_order = 0
+				end
 			elseif cat_sel == 'spiderette_will_o_the_wisp' then
 				save.spiderette_will_o_the_wisp = not save.spiderette_will_o_the_wisp
 			elseif cat_sel == 'spiderette_suits' then
@@ -717,6 +732,11 @@ function settings:keypressed(button)
 				end
 			elseif cat_sel == 'spiderette_flip' then
 				save.spiderette_flip = not save.spiderette_flip
+			elseif cat_sel == 'spiderette_ace_order' then
+				save.spiderette_ace_order += 1
+				if save.spiderette_ace_order > 2 then
+					save.spiderette_ace_order = 0
+				end
 			elseif cat_sel == 'yukon_scoring' then
 				if save.yukon_scoring == 'standard' then
 					save.yukon_scoring = 'vegas'
@@ -743,6 +763,11 @@ function settings:keypressed(button)
 				save.yukon_crank += 1
 				if save.yukon_crank > 3 then
 					save.yukon_crank = 0
+				end
+			elseif cat_sel == 'yukon_ace_order' then
+				save.yukon_ace_order += 1
+				if save.yukon_ace_order > 2 then
+					save.yukon_ace_order = 0
 				end
 			elseif cat_sel == 'yukon_alaska' then
 				save.yukon_alaska += 1

@@ -12,6 +12,8 @@
 
 (source/images/cards/void, source/images/cards/void_alt) "Voidblazers" card images made by Tijn & Jazzie, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
+(source/images/cards/folded) "Folded" card images made by DPS2004 (Daphne S.), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
 (key art, source/images (unless otherwise noted below), source/audio) Art and the rest of the graphical assets, music, and SFX made by rae, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 (source/libraries/xorshift.lua) xorshift Lua implementation made by Eli Piilonen, under [CC0](https://creativecommons.org/public-domain/cc0/)

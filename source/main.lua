@@ -83,12 +83,13 @@ function savecheck()
 	save.klondike_deck_draw = save.klondike_deck_draw or 1 -- 1- or 3-draw
 	save.klondike_scoring = save.klondike_scoring or 'standard'
 	if save.klondike_flip == nil then save.klondike_flip = true end
-	if save.klondike_possible == nil then save.klondike_possible = false end -- guarantee possible games
+	save.klondike_shuffle = save.klondike_shuffle or 0 -- shuffle algorithm. 0 = random, 1 = easy, 2 = guaranteed
 	save.klondike_auto = save.klondike_auto or 1 -- auto-complete upon all cards being revealed
 	if save.klondike_prompt_on_no_moves == nil then save.klondike_prompt_on_no_moves = true end -- prompt the player to try a new game if the player runs out of perceived moves
 	if save.klondike_stack_anywhere == nil then save.klondike_stack_anywhere = false end -- allow any card onto blank spaces in the tableau
 	save.klondike_deck_passes = save.klondike_deck_passes or 0 -- Number of passes through the deck the player can get. 0 = infinite
 	save.klondike_crank = save.klondike_crank or 1 -- crank-to-complete
+	save.klondike_ace_order = save.klondike_ace_order or 0 -- ace order when auto-sorting
 
 	-- adjustment for pre-v1.1.0 save files! sorry this is so gross
 	if save.deck_draw ~= nil then
@@ -128,12 +129,23 @@ function savecheck()
 		save.crank = nil
 	end
 
+	-- adjustment for pre-v1.1.1 save files.
+	if save.klondike_possible ~= nil then
+		if save.klondike_possible == true then
+			save.klondike_shuffle = 1
+		else
+			save.klondike_shuffle = 0
+		end
+		save.klondike_possible = nil
+	end
+
 	save.spiderette_scoring = save.spiderette_scoring or 'standard'
 	if save.spiderette_will_o_the_wisp == nil then save.spiderette_will_o_the_wisp = false end -- initial deal
 	save.spiderette_suits = save.spiderette_suits or 4 -- suits
 	if save.spiderette_prompt_on_no_moves == nil then save.spiderette_prompt_on_no_moves = true end -- prompt to try new game if the player runs out of moves
 	save.spiderette_crank = save.spiderette_crank or 1 -- crank-to-complete
 	if save.spiderette_flip == nil then save.spiderette_flip = true end
+	save.spiderette_ace_order = save.spiderette_ace_order or 0 -- ace order when auto-sorting
 
 	save.yukon_scoring = save.yukon_scoring or 'standard'
 	if save.yukon_flip == nil then save.yukon_flip = true end
@@ -142,6 +154,7 @@ function savecheck()
 	save.yukon_crank = save.yukon_crank or 1
 	save.yukon_stacking = save.yukon_stacking or 'yukon'
 	save.yukon_alaska = save.yukon_alaska or 1
+	save.yukon_ace_order = save.yukon_ace_order or 0 -- ace order when auto-sorting
 
 	-- customization
 	save.card_front = save.card_front or 'antennae'
@@ -476,11 +489,11 @@ function commalize(amount)
 end
 
 -- TODO: more card fronts
--- "zoetrope" — a horse in motion frames on ascending cards. Made to animate on title screen
--- "rotatotron" — frames from the moth rotatotron on ascending cards. to animate on title
--- "butterflies" — number cards have number of butterflies. monarch cards show caterpillar evolution?
--- "birds" — number cards are M birds. monarch cards show nice close-ups
--- "flowers" — number cards are flowers, monarch cards are nice big flowers
+	-- "zoetrope" — a horse in motion frames on ascending cards. Made to animate on title screen
+	-- "rotatotron" — frames from the moth rotatotron on ascending cards. to animate on title
+	-- "butterflies" — number cards have number of butterflies. monarch cards show caterpillar evolution?
+	-- "birds" — number cards are M birds. monarch cards show nice close-ups
+	-- "flowers" — number cards are flowers, monarch cards are nice big flowers
 
 function pd.gameWillTerminate()
 	-- save game capture if mid-play as game is closed

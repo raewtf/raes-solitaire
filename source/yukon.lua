@@ -1010,110 +1010,184 @@ end
 function yukon:first_level_move_banks(card, is_stack, selection_table, order)
 	-- if the card is a stack of multiple, don't attempt to put it in a bank.
 	if (not is_stack) or (order == #selection_table) then
-		-- banks
-		for i = 1, 4 do
-			if #vars.banks[i] > 0 then
-				local compare_card = vars.banks[i][#vars.banks[i]]
-				if (card.t == compare_card.t) and (compare_card.i + 1 == card.i) then
-					vars.timer_ticking = true
+		local move_card_into = 0
 
-					local existingstack = true
-					if #selection_table > 1 and selection_table[#selection_table - 1].tf ~= 1 then
-						existingstack = false
-					end
-
-					-- score change for move to banks
-					local score_change = 10
-					local vegas_score_change = 5
-
-					-- score change if new card is revealed in tableau
-					if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
-						vars.score += 5
-					end
-
-					vars.score += score_change
-					vars.vegas_score += vegas_score_change
-
-					-- add undo step
-					table.insert(vars.undo_history, {type = 'move_card', whereitisnow = vars.banks[i], itsposition = #vars.banks[i] + 1, whereitshouldgo = selection_table, whereitisnow_existingstack = existingstack, handler = self:get_handler_from_table(selection_table), score_change = score_change, vegas_score_change = vegas_score_change})
-					-- truncate undo table if it's above the undo limit
-					if vars.undo_limit > 0 and #vars.undo_history > vars.undo_limit then table.remove(vars.undo_history, 1) end
-
-					-- move card
-					selection_table[#selection_table].tx = 150 + (i * 50)
-					selection_table[#selection_table].ty = 15 - (#vars.banks[i] * 0.2)
-					table.insert(vars.banks[i], card)
-					table.remove(selection_table, #selection_table)
-
-					-- re-fit the table that the card came from
-					if #selection_table > 0 then
-						if vars.flip then
-							selection_table[#selection_table].tf = 1
-						end
-						for n = 1, #selection_table do
-							selection_table[n].ty = 80 + ((n - 1) * ((save.control_bar and 75 or 100) / #selection_table))
-						end
-					end
-
-					randomizecardsfx(put1, put2, put3, put4, put5)
-
-					vars.moves += 1
-					save.total_moves_yukon += 1
-
-					self:extras_width()
-					self:check_win()
-					return true
-				end
-			elseif card.i == 1 then -- bank is empty and this card can start it
-				vars.timer_ticking = true
-
-				local existingstack = true
-				if #selection_table > 1 and selection_table[#selection_table - 1].tf ~= 1 then
-					existingstack = false
-				end
-
-				-- score change for move to banks
-				local score_change = 10
-				local vegas_score_change = 5
-
-				-- score change if new card is revealed in tableau
-				if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
-					vars.score += 5
-				end
-
-				vars.score += score_change
-				vars.vegas_score += vegas_score_change
-
-				-- add undo step
-				table.insert(vars.undo_history, {type = 'move_card', whereitisnow = vars.banks[i], itsposition = #vars.banks[i] + 1, whereitshouldgo = selection_table, whereitisnow_existingstack = existingstack, handler = self:get_handler_from_table(selection_table), score_change = score_change, vegas_score_change = vegas_score_change})
-				-- truncate undo table if it's above the undo limit
-				if vars.undo_limit > 0 and #vars.undo_history > vars.undo_limit then table.remove(vars.undo_history, 1) end
-
-				-- move card
-				selection_table[#selection_table].tx = 150 + (i * 50)
-				selection_table[#selection_table].ty = 15 - (#vars.banks[i] * 0.2)
-				table.insert(vars.banks[i], card)
-				table.remove(selection_table, #selection_table)
-
-				-- re-fit the table that the card came from
-				if #selection_table > 0 then
-					if vars.flip then
-						selection_table[#selection_table].tf = 1
-					end
-					for n = 1, #selection_table do
-						selection_table[n].ty = 80 + ((n - 1) * ((save.control_bar and 75 or 100) / #selection_table))
+		-- if card is not an ace, check to see if it can fit into any of the existing tables
+		if card.i > 1 then
+			for i = 1, 4 do
+				if #vars.banks[i] > 0 then
+					local compare_card = vars.banks[i][#vars.banks[i]]
+					if (card.t == compare_card.t) and (compare_card.i + 1 == card.i) then
+						move_card_into = i
+						break
 					end
 				end
-
-				randomizecardsfx(put1, put2, put3, put4, put5)
-
-				vars.moves += 1
-				save.total_moves_yukon += 1
-
-				self:extras_width()
-				self:check_win()
-				return true
 			end
+		elseif card.i == 1 then
+			-- if card is an ace, see if there's a nice empty slot for it to go into, based on the user's setting.
+			if save.yukon_ace_order == 0 then -- no order
+				-- find the leftmost empty bank, and shove it in there
+				for i = 1, 4 do
+					if #vars.banks[i] == 0 then
+						move_card_into = i
+						break
+					end
+				end
+			else -- we should sort the card somehow
+				-- getting this card's suit
+				local card_suit
+				local suit = card.t
+				if suit == 'hearts' or suit == 'diamonds' then
+					card_suit = 'red'
+				elseif suit == 'clubs' or suit == 'spades' then
+					card_suit = 'black'
+				end
+
+				-- getting info on what's already in the banks
+				local banks_filled = 0
+				local bank_colors = {'none', 'none', 'none', 'none'}
+
+				for i = 1, 4 do
+					if #vars.banks[i] > 0 then
+						banks_filled += 1
+						local suit = vars.banks[i][1].t
+						if suit == 'hearts' or suit == 'diamonds' then
+							bank_colors[i] = 'red'
+						elseif suit == 'clubs' or suit == 'spades' then
+							bank_colors[i] = 'black'
+						end
+					end
+				end
+
+				if banks_filled == 0 then
+					-- nothing in the banks at all, just move this card into the leftmost slot
+					move_card_into = 1
+				elseif banks_filled == 1 or banks_filled == 2 then
+					-- compare with the card in the banks already
+					for i = 1, 4 do
+						if save.yukon_ace_order == 1 then -- match suits (RRBB; BBRR)
+							if bank_colors[i] == card_suit then
+								-- if the card is the same color, attempt to place this card next to it (without bridging the center).
+								if i == 1 and bank_colors[2] == 'none' then
+									move_card_into = 2
+								elseif i == 2 and bank_colors[1] == 'none' then
+									move_card_into = 1
+								elseif i == 3 and bank_colors[4] == 'none' then
+									move_card_into = 4
+								elseif i == 4 and bank_colors[3] == 'none' then
+									move_card_into = 3
+								end
+							elseif bank_colors[i] == ((card_suit == 'red' and 'black') or 'red') then
+								-- if the card is an alternating color, attempt to place this card on the opposite side of the center.
+								if i == 1 or i == 2 then
+									for n = 3, 4 do
+										if bank_colors[n] == 'none' then
+											move_card_into = n
+											break
+										end
+									end
+								elseif i == 3 or i == 4 then
+									for n = 1, 2 do
+										if bank_colors[n] == 'none' then
+											move_card_into = n
+											break
+										end
+									end
+								end
+							end
+						elseif save.yukon_ace_order == 2 then -- alternate suits (RBRB; BRBR)
+							if bank_colors[i] == ((card_suit == 'red' and 'black') or 'red') then
+								-- if the card is an alternating color, place this card one space away from it.
+								if (i - 1 > 0) and (bank_colors[i - 1] == 'none') then
+									move_card_into = i - 1
+									break
+								elseif (i + 1 < 5) and (bank_colors[i + 1] == 'none') then
+									move_card_into = i + 1
+									break
+								end
+							elseif bank_colors[i] == card_suit then
+								-- if this card is the same color, place this card two spaces away from it.
+								if (i - 2 > 0) and (bank_colors[i - 2] == 'none') then
+									move_card_into = i - 2
+									break
+								elseif (i + 2 < 5) and (bank_colors[i + 2] == 'none') then
+									move_card_into = i + 2
+									break
+								end
+							end
+						end
+					end
+
+					-- if it didn't find an eligible match somehow (such as a bunk card state), fall back to default behavior.
+					if move_card_into == 0 then
+						for i = 1, 4 do
+							if bank_colors[i] == 'none' then
+								move_card_into = i
+								break
+							end
+						end
+					end
+				elseif banks_filled == 3 then
+					-- move this card into the only remaining bank.
+					for i = 1, 4 do
+						if bank_colors[i] == 'none' then
+							move_card_into = i
+							break
+						end
+					end
+				end
+			end
+		end
+
+		if move_card_into > 0 then
+			vars.timer_ticking = true
+
+			local existingstack = true
+			if #selection_table > 1 and selection_table[#selection_table - 1].tf ~= 1 then
+				existingstack = false
+			end
+
+			-- score change for move to banks
+			local score_change = 10
+			local vegas_score_change = 5
+
+			-- score change if new card is revealed in tableau
+			if (order - 1 > 0) and (selection_table[order - 1].tf ~= 1) and vars.flip then
+				vars.score += 5
+			end
+
+			vars.score += score_change
+			vars.vegas_score += vegas_score_change
+
+			-- add undo step
+			table.insert(vars.undo_history, {type = 'move_card', whereitisnow = vars.banks[move_card_into], itsposition = #vars.banks[move_card_into] + 1, whereitshouldgo = selection_table, whereitisnow_existingstack = existingstack, handler = self:get_handler_from_table(selection_table), score_change = score_change, vegas_score_change = vegas_score_change})
+			-- truncate undo table if it's above the undo limit
+			if vars.undo_limit > 0 and #vars.undo_history > vars.undo_limit then table.remove(vars.undo_history, 1) end
+
+			-- move card
+			selection_table[#selection_table].tx = 150 + (move_card_into * 50)
+			selection_table[#selection_table].ty = 15 - (#vars.banks[move_card_into] * 0.2)
+			table.insert(vars.banks[move_card_into], card)
+			table.remove(selection_table, #selection_table)
+
+			-- re-fit the table that the card came from
+			if #selection_table > 0 and selection_table ~= vars.deck_reverse then
+				if vars.flip then
+					selection_table[#selection_table].tf = 1
+				end
+				for i = 1, #selection_table do
+					selection_table[i].ty = 80 + ((i - 1) * ((save.control_bar and 75 or 100) / #selection_table))
+				end
+			end
+
+			randomizecardsfx(put1, put2, put3, put4, put5)
+
+			vars.moves += 1
+			save.total_moves_yukon += 1
+
+			self:extras_width()
+			self:check_win()
+			return true
 		end
 	end
 	return false
@@ -1343,13 +1417,10 @@ function yukon:win()
 			queued_score = vars.score
 			queued_moves = vars.moves
 			queued_time = floor(vars.time)
-			pd.scoreboards.addScore('yukondailyscore', queued_score, function()
-				pd.scoreboards.addScore('yukonscore', queued_score, function()
-					pd.scoreboards.addScore('yukonbesttime', queued_time, function()
-						pd.scoreboards.addScore('yukonlowestmoves', queued_moves)
-					end)
-				end)
-			end)
+			pd.scoreboards.addScore('yukondailyscore', queued_score)
+			pd.scoreboards.addScore('yukonscore', queued_score)
+			pd.scoreboards.addScore('yukonbesttime', queued_time)
+			pd.scoreboards.addScore('yukonlowestmoves', queued_moves)
 		end
 
 		vars.handler = ''
@@ -1550,44 +1621,44 @@ function yukon:keypressed(button)
 		if button == 'up' then
 			if vars.selection == 'slot4' then
 				vars.selection = 'bank1'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot5' then
 				vars.selection = 'bank2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot6' then
 				vars.selection = 'bank3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot7' then
 				vars.selection = 'bank4'
-				bonk = false
+				should_bonk = false
 			end
-			if bonk then
+			if should_bonk then
 				playsound(doink)
 			else
 				playsound(move)
 			end
 		elseif button == 'down' then
-			local bonk = true
+			local should_bonk = true
 			if vars.selection == 'bank1' then
 				vars.selection = 'slot4'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank2' then
 				vars.selection = 'slot5'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank3' then
 				vars.selection = 'slot6'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank4' then
 				vars.selection = 'slot7'
-				bonk = false
+				should_bonk = false
 			end
-			if bonk then
+			if should_bonk then
 				playsound(doink)
 			else
 				playsound(move)
 			end
 		elseif button == 'left' then
-			local bonk = true
+			local should_bonk = true
 			vars.left = true
 			if vars.selection == 'bank1' and save.loop then
 				vars.cursor2.x = vars.cursor.x
@@ -1596,16 +1667,16 @@ function yukon:keypressed(button)
 				vars.selection = 'bank4'
 				vars.cursor2.tx = -40
 				vars.cursor2.ty = vars.cursor.ty
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank2' then
 				vars.selection = 'bank1'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank3' then
 				vars.selection = 'bank2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank4' then
 				vars.selection = 'bank3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot1' and save.loop then
 				vars.cursor2.x = vars.cursor.x
 				vars.cursor2.y = vars.cursor.y
@@ -1613,43 +1684,43 @@ function yukon:keypressed(button)
 				vars.selection = 'slot7'
 				vars.cursor2.tx = -40
 				vars.cursor2.ty = vars.cursor.ty
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot2' then
 				vars.selection = 'slot1'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot3' then
 				vars.selection = 'slot2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot4' then
 				vars.selection = 'slot3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot5' then
 				vars.selection = 'slot4'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot6' then
 				vars.selection = 'slot5'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot7' then
 				vars.selection = 'slot6'
-				bonk = false
+				should_bonk = false
 			end
-			if bonk then
+			if should_bonk then
 				playsound(doink)
 			else
 				playsound(move)
 			end
 		elseif button == 'right' then
-			local bonk = true
+			local should_bonk = true
 			vars.left = false
 			if vars.selection == 'bank1' then
 				vars.selection = 'bank2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank2' then
 				vars.selection = 'bank3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank3' then
 				vars.selection = 'bank4'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'bank4' and save.loop then
 				vars.cursor2.x = vars.cursor.x
 				vars.cursor2.y = vars.cursor.y
@@ -1657,25 +1728,25 @@ function yukon:keypressed(button)
 				vars.selection = 'bank1'
 				vars.cursor2.tx = 440
 				vars.cursor2.ty = vars.cursor.ty
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot1' then
 				vars.selection = 'slot2'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot2' then
 				vars.selection = 'slot3'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot3' then
 				vars.selection = 'slot4'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot4' then
 				vars.selection = 'slot5'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot5' then
 				vars.selection = 'slot6'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot6' then
 				vars.selection = 'slot7'
-				bonk = false
+				should_bonk = false
 			elseif vars.selection == 'slot7' and save.loop then
 				vars.cursor2.x = vars.cursor.x
 				vars.cursor2.y = vars.cursor.y
@@ -1683,9 +1754,9 @@ function yukon:keypressed(button)
 				vars.selection = 'slot1'
 				vars.cursor2.tx = 440
 				vars.cursor2.ty = vars.cursor.ty
-				bonk = false
+				should_bonk = false
 			end
-			if bonk then
+			if should_bonk then
 				playsound(doink)
 			else
 				playsound(move)
